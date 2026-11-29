@@ -89,7 +89,8 @@ function invSorted(rows, by) {
 function invRowHtml(r) {
   const title = r.name || r.device_name || r.seen_name || "";
   const sub = [r.name && r.seen_name && r.seen_name !== r.name ? `reports itself as ${r.seen_name}` : "", r.location, r.note,
-    r.wifi_alert === "off" ? "weak Wi-Fi not reported" : r.wifi_alert !== "" ? `weak Wi-Fi below ${r.wifi_alert} dBm` : ""].filter(Boolean).join(" · ");
+    r.wifi_alert === "off" ? "weak Wi-Fi not reported" : r.wifi_alert !== "" ? `weak Wi-Fi below ${r.wifi_alert} dBm` : "",
+    r.internet_alert === "off" ? "internet use not reported" : r.internet_alert !== "" ? `internet use above ${r.internet_alert}%` : ""].filter(Boolean).join(" · ");
   const pill = r.hushed ? `<span class="status-pill status-unknown" title="${escapeHtml(r.quiet_net ? `On the quiet network ${r.ssid}` : "Marked quiet")}: kept, never announced">quiet</span> `
     : r.known ? "" : '<span class="status-pill status-warn">new</span> ';
   return `<tr class="${r.known || r.hushed ? "" : "inv-new"}">
@@ -163,6 +164,7 @@ function editInventory(mac) {
           <label class="checkbox-label" title="Kept and kept up to date, but never announced or counted as new, and hidden from the list unless you ask"><input type="checkbox" id="inv-quiet"${r.quiet ? " checked" : ""}> Quiet${r.quiet_net ? " (its network is quiet anyway)" : ""}</label></div>
       </div>
       ${invWifiAlertHtml(r)}
+      ${invInternetAlertHtml(r)}
       <div class="form-group"><label for="inv-note">Note</label><textarea id="inv-note" rows="3" maxlength="500">${escapeHtml(r.note)}</textarea></div>
       <div class="form-error hidden" data-err></div>
     </div>
@@ -174,6 +176,7 @@ function editInventory(mac) {
   document.body.appendChild(back);
   const form = back.querySelector("form");
   invWifiAlertWire(form);
+  invInternetAlertWire(form);
   const fail = err => { const e = form.querySelector("[data-err]"); e.textContent = err.message; e.classList.remove("hidden"); };
   form.querySelector("[data-x]").addEventListener("click", () => back.remove());
   back.addEventListener("keydown", ev => { if (ev.key === "Escape") back.remove(); });
@@ -191,7 +194,7 @@ function editInventory(mac) {
       await api(invPath(r.mac), { method: "PUT", body: {
         name: form.querySelector("#inv-name").value, location: form.querySelector("#inv-location").value,
         purchased: form.querySelector("#inv-purchased").value, note: form.querySelector("#inv-note").value,
-        known: form.querySelector("#inv-known").checked, quiet: form.querySelector("#inv-quiet").checked, ...invWifiAlertValue(form) } });
+        known: form.querySelector("#inv-known").checked, quiet: form.querySelector("#inv-quiet").checked, ...invWifiAlertValue(form), ...invInternetAlertValue(form) } });
       back.remove();
       loadInventory();
     } catch (err) { fail(err); }
@@ -229,6 +232,38 @@ function invWifiAlertValue(form) {
   const sel = form.querySelector("#inv-wifi-alert");
   if (!sel) return {};
   return { wifi_alert: sel.value === "line" ? form.querySelector("#inv-wifi-line").value : sel.value };
+}
+
+/** Internet use, per device (the rule "One device using much of the internet"): as usual, above a line of its
+ * own, or never. Shown while UniFi is on (it measures each device), or when the device already has a rule. */
+function invInternetAlertHtml(r) {
+  if (!invData.unifi && r.internet_alert === "") return "";
+  const usual = invData.internet_on ? `above ${invData.internet_pct}% of your internet` : "not reported: the rule is off for all devices";
+  const mode = r.internet_alert === "off" ? "off" : r.internet_alert === "" ? "" : "line";
+  const line = mode === "line" ? r.internet_alert : (invData.internet_pct || 50);
+  return `<div class="form-group inv-internet-alert">
+    <label for="inv-internet-alert">Internet use</label>
+    <div class="form-row">
+      <select id="inv-internet-alert">
+        <option value=""${mode === "" ? " selected" : ""}>As usual (${escapeHtml(usual)})</option>
+        <option value="line"${mode === "line" ? " selected" : ""}>Report it above a line of its own</option>
+        <option value="off"${mode === "off" ? " selected" : ""}>Never report it</option>
+      </select>
+      <span class="inv-internet-line${mode === "line" ? "" : " hidden"}"><input type="number" id="inv-internet-line" min="5" max="100" step="1" value="${escapeHtml(line)}"> %</span>
+    </div>
+    <div class="dim form-hint">How much of your internet speeds (Settings, Internet) this device may use before it is reported, as UniFi measures it. A line of its own reports it even while the rule is off for all devices; the wait, severity and Telegram come from the rule. Never: for a device that is meant to fill the line, such as a backup box.</div>
+  </div>`;
+}
+
+function invInternetAlertWire(form) {
+  const sel = form.querySelector("#inv-internet-alert");
+  if (sel) sel.addEventListener("change", () => form.querySelector(".inv-internet-line").classList.toggle("hidden", sel.value !== "line"));
+}
+
+function invInternetAlertValue(form) {
+  const sel = form.querySelector("#inv-internet-alert");
+  if (!sel) return {};
+  return { internet_alert: sel.value === "line" ? form.querySelector("#inv-internet-line").value : sel.value };
 }
 
 /** Monitor: the Add window with what the inventory knows filled in. What it is (ping, SNMP, a

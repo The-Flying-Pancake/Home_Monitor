@@ -404,6 +404,11 @@ RELEASES: List[Dict[str, Any]] = [
         "Another tells you when one device uses much of the internet, from what UniFi measures. It goes on that device when the monitor knows it.",
         "Both alerts are off until you switch them on, right on the Internet page or under Alert rules.",
     ]},
+    {"id": 54, "date": "2026-11-29", "title": "Internet use per device", "items": [
+        "Each device in the Inventory can have its own internet use line: Edit, Internet use. A child's tablet can be reported at 25% while the rest stay at the usual line.",
+        "A device that is meant to fill the line, such as a backup box, can be left out instead.",
+        "A line of its own works even while the alert is off for everyone else. It shows in the Inventory list and under Notifications, Changed alerts.",
+    ]},
 ]
 LATEST = max(r["id"] for r in RELEASES)
 

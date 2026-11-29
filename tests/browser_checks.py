@@ -1585,6 +1585,47 @@ def t_inventory_quiet(b):
     return "column, quiet network, Known, own weak line and add by hand work"
 
 
+@check("Inventory, Edit: Internet use per device (its own line or never) saves and shows in the list; hidden while UniFi is off and nothing is set")
+def t_inventory_internet(b):
+    import database
+    import inventory
+    now = int(time.time())
+    with database.get_connection() as c:
+        for mac, name in (("aa:aa:aa:00:03:01", "backup-box"), ("aa:aa:aa:00:03:02", "games-pc")):
+            c.execute("INSERT OR REPLACE INTO inventory (mac, ip, seen_name, vendor, where_seen, via, first_seen, last_seen, known) "
+                      "VALUES (?, '', ?, 'Acme', 'switch port 3', 'wired', ?, ?, 1);", (mac, name, now, now))
+        c.commit()
+    try:
+        api("/api/inventory/aa:aa:aa:00:03:01", {"internet_alert": "40"}, method="PUT")
+        goto(b, "#/inventory")
+        b.eval("window.__noAutoDialog = true; true")
+        run(b, "loadInventory(); true")
+        b.wait_for("document.getElementById('inventory-body').textContent.includes('backup-box')")
+        assert "internet use above 40%" in b.eval("document.querySelector('[data-inv-edit=\"aa:aa:aa:00:03:01\"]').closest('tr').textContent")
+        # UniFi is off here: a device without a rule has no Internet use choice (nothing measures it).
+        run(b, "document.querySelector('[data-inv-edit=\"aa:aa:aa:00:03:02\"]').click(); true")
+        b.wait_for("!!document.getElementById('inv-name')")
+        assert not b.eval("!!document.getElementById('inv-internet-alert')"), "Internet use shown while UniFi is off"
+        b.eval("document.querySelectorAll('.inv-editor').forEach(f => f.closest('.modal-backdrop').remove()); true")
+        # The one with a rule shows it, and can be set to never.
+        run(b, "document.querySelector('[data-inv-edit=\"aa:aa:aa:00:03:01\"]').click(); true")
+        b.wait_for("!!document.getElementById('inv-internet-alert')")
+        assert b.eval("document.getElementById('inv-internet-alert').value") == "line"
+        assert b.eval("document.getElementById('inv-internet-line').value") == "40"
+        run(b, "const s = document.getElementById('inv-internet-alert'); s.value = 'off'; s.dispatchEvent(new Event('change')); true")
+        assert b.eval("document.querySelector('.inv-internet-line').classList.contains('hidden')")
+        run(b, "document.getElementById('inv-internet-alert').closest('form').requestSubmit(); true")
+        b.wait_for("document.getElementById('inventory-body').textContent.includes('internet use not reported')")
+        assert next(r for r in api("/api/inventory")["rows"] if r["mac"] == "aa:aa:aa:00:03:01")["internet_alert"] == "off"
+        return "own line shown and changed to never; hidden while UniFi is off"
+    finally:
+        b.eval("window.__noAutoDialog = false; document.querySelectorAll('.inv-editor').forEach(f => f.closest('.modal-backdrop').remove()); true")
+        database.delete_settings([inventory.INTERNET_ALERT_KEY])
+        with database.get_connection() as c:
+            c.execute("DELETE FROM inventory WHERE mac LIKE 'aa:aa:aa:00:03:%';")
+            c.commit()
+
+
 @check("Host actions: Fix... on a problem, suggested first, preview before run, typed name for a restart, runs on Automation")
 def t_host_actions(b):
     import database
@@ -2695,7 +2736,7 @@ def main() -> int:
 
         print(f"Browser checks against {BASE} (isolated database {_env.TMP})")
         for test in shard_checks([t_login, t_dashboard, t_resize, t_move, t_columns, t_graph_tile, t_content_follows, t_map, t_sort, t_groups,
-                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_internet_settings, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
+                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_internet_settings, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_inventory_internet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
             test(browser)
     finally:
         if browser:

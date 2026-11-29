@@ -2374,6 +2374,8 @@ def changed_alert_settings(user: "rbac.User", now: Optional[float] = None) -> Di
             "quiet_devices": sorted((label(r) for r in listing["rows"] if r["quiet"]), key=str.lower),
             "device_wifi": sorted(({"name": label(r), "mac": r["mac"], "rule": r["wifi_alert"]} for r in listing["rows"] if r["wifi_alert"] != ""),
                                   key=lambda x: x["name"].lower()),
+            "device_internet": sorted(({"name": label(r), "mac": r["mac"], "rule": r["internet_alert"]} for r in listing["rows"] if r["internet_alert"] != ""),
+                                      key=lambda x: x["name"].lower()),
         }
     return out
 
@@ -2584,14 +2586,17 @@ CLIENT_TRAFFIC_FRESH = 300     # UniFi's per-device rates older than this are no
 
 
 def client_busy_problems(devices: List[Dict[str, Any]], policy: alerts.Policy, now: Optional[float] = None,
-                         traffic: Optional[Dict[str, Any]] = None, wans: Optional[list] = None) -> list:
+                         traffic: Optional[Dict[str, Any]] = None, wans: Optional[list] = None,
+                         own: Optional[Dict[str, Any]] = None) -> list:
     """One device using much of the internet: UniFi's current rates per device (unifi.TRAFFIC) against the
     internet speeds. The problem goes on the device when it is monitored (same address or MAC), otherwise on the
-    gateway whose WAN it is measured against."""
+    gateway whose WAN it is measured against. A device's own rule in the Inventory (own, by MAC) wins: "off"
+    leaves it out, a percent is its line, and reports it even while the rule is off for all devices."""
     now = now if now is not None else time.time()
     traffic = traffic if traffic is not None else unifi.TRAFFIC
     if not traffic.get("clients") or now - (traffic.get("at") or 0) > CLIENT_TRAFFIC_FRESH:
         return []
+    own = own if own is not None else inventory.internet_alerts()
     wans = wans if wans is not None else wan_interfaces()
     wan = next((w for w in wans if w.get("oper") == 1), None)
     if not wan or not (wan.get("cap_down_mbps") or wan.get("cap_up_mbps")):
@@ -2609,17 +2614,22 @@ def client_busy_problems(devices: List[Dict[str, Any]], policy: alerts.Policy, n
     for c in traffic["clients"]:
         target = by_ip.get(c.get("ip") or "") or by_mac.get(c.get("mac") or "") or gateway
         r = policy.for_device(target)("client_busy")
-        if not r["enabled"] or not is_number(r["threshold"]):
+        mine = own.get(inventory.normalise_mac(c.get("mac")) or "", "")
+        if mine == "off":
+            continue
+        line = mine if is_number(mine) else r["threshold"] if r["enabled"] else None
+        if not is_number(line):
             continue
         full = []
         for word, d in (("download", "down"), ("upload", "up")):
             bps, mbps = c.get(f"{d}_bps"), wan.get(f"cap_{d}_mbps")
-            if is_number(bps) and mbps and bps / (mbps * 1e6) * 100 >= r["threshold"]:
+            if is_number(bps) and mbps and bps / (mbps * 1e6) * 100 >= line:
                 full.append(f"{word} {_mbit(bps)}, {bps / (mbps * 1e6) * 100:.0f}% of {mbps:g} Mbit/s")
         if full:
             name = c.get("name") or c.get("ip") or c.get("mac")
+            what = "its own line" if is_number(mine) else "threshold"
             out.append(_problem(target, r, "client_busy", f"client_busy:{c.get('mac')}",
-                                f"{name} is using much of the internet: {' and '.join(full)} (threshold {r['threshold']:g}%)"))
+                                f"{name} is using much of the internet: {' and '.join(full)} ({what} {line:g}%)"))
     return out
 
 
@@ -5301,7 +5311,9 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
         if path == "/api/inventory":
             if self.user.scope is not None:
                 raise RequestError(403, "The inventory lists every device on the network")
-            self._send_json(200, dict(inventory.listing(), weak_dbm=alert_policy().resolve("wifi_weak", upto="global")[0]["threshold"] or -75))
+            busy = alert_policy().resolve("client_busy", upto="global")[0]
+            self._send_json(200, dict(inventory.listing(), weak_dbm=alert_policy().resolve("wifi_weak", upto="global")[0]["threshold"] or -75,
+                                      internet_pct=busy["threshold"], internet_on=busy["enabled"], unifi=unifi.is_enabled()))
             return
         if path == "/api/pihole/config":
             self._send_json(200, pihole.public_config())
@@ -6652,6 +6664,7 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
             body = self._read_json()
             mac = inventory.normalise_mac(match_inv.group(1)) or ""
             before = inventory.wifi_alerts().get(mac, "")
+            use_before = inventory.internet_alerts().get(mac, "")
             try:
                 inventory.edit(match_inv.group(1), body)
             except inventory.InventoryError as exc:
@@ -6660,6 +6673,10 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
             if after != before:
                 said = {"": "reported as usual", "off": "never reported"}.get(after, f"reported below {after} dBm")
                 database.add_audit("device", f"Weak Wi-Fi for {mac}: {said}", f"By {self.user.username}")
+            use_after = inventory.internet_alerts().get(mac, "")
+            if use_after != use_before:
+                said = {"": "reported as usual", "off": "never reported"}.get(use_after, f"reported above {use_after}%")
+                database.add_audit("device", f"Internet use for {mac}: {said}", f"By {self.user.username}")
             self._send_json(200, {"success": True})
             return
         if path == "/api/proxmox/actions":
@@ -7963,7 +7980,7 @@ def format_duration(seconds: float) -> str:
 
 
 scheduler = PollScheduler()
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 # When the installer that delivered this code was built (deploy/build.py writes BUILD beside it);
 # empty when running from the source tree.
 try:

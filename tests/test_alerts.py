@@ -176,6 +176,52 @@ class InternetTests(unittest.TestCase):
         self.assertEqual(set(run(mine)), {"client_busy:aa:bb:cc:00:00:02"})
         self.assertEqual(run(on, now=1000 + server.CLIENT_TRAFFIC_FRESH + 1), {})
 
+    def test_a_devices_own_internet_line(self):
+        devices = [dict(database.get_device(self.gw), status="online")]
+        wans = [{"device_id": self.gw, "oper": 1, "cap_down_mbps": 500, "cap_up_mbps": 50}]
+        traffic = {"at": 1000, "clients": [
+            {"mac": "aa:bb:cc:00:01:01", "ip": "192.0.2.201", "name": "Backup box", "down_bps": 400e6, "up_bps": 1e6},
+            {"mac": "aa:bb:cc:00:01:02", "ip": "192.0.2.202", "name": "Kid's tablet", "down_bps": 60e6, "up_bps": 1e6}]}
+        run = lambda p, own: {x["key"]: x for x in server.client_busy_problems(devices, p, 1010, traffic, wans, own)}
+        on = policy(("global", "", "client_busy", "enabled", True))
+        # Left out: the backup box is meant to fill the line. Its own line: the tablet at 10% (60 of 500 is 12%).
+        own = {"aa:bb:cc:00:01:01": "off", "aa:bb:cc:00:01:02": 10}
+        probs = run(on, own)
+        self.assertEqual(set(probs), {"client_busy:aa:bb:cc:00:01:02"})
+        self.assertIn("(its own line 10%)", probs["client_busy:aa:bb:cc:00:01:02"]["message"])
+        # A line of its own reports the device even while the rule is off for all devices.
+        self.assertEqual(set(run(policy(), own)), {"client_busy:aa:bb:cc:00:01:02"})
+        self.assertEqual(set(run(policy(), {})), set())
+
+    def test_internet_line_in_the_inventory(self):
+        import inventory
+        mac = "aa:bb:cc:00:01:09"
+        now = int(time.time())
+        with database.get_connection() as c:
+            c.execute("INSERT OR REPLACE INTO inventory (mac, ip, seen_name, vendor, where_seen, via, first_seen, last_seen, known) "
+                      "VALUES (?, '192.0.2.209', 'tablet', 'Acme', 'ap', 'wifi', ?, ?, 1);", (mac, now, now))
+            c.commit()
+        try:
+            for bad in ("4", "101", "lots"):
+                with self.assertRaises(inventory.InventoryError):
+                    inventory.clean_internet_alert(bad)
+            r = request("PUT", f"/api/inventory/{mac}", {"internet_alert": "30"})
+            self.assertEqual(r[0], 200, r)
+            self.assertEqual(inventory.internet_alerts()[mac], 30)
+            row = next(x for x in request("GET", "/api/inventory")[1]["rows"] if x["mac"] == mac)
+            self.assertEqual(row["internet_alert"], 30)
+            self.assertTrue(any("Internet use for aa:bb:cc:00:01:09: reported above 30%" in str(a.values())
+                                for a in database.list_audit_logs(20)))
+            changed = request("GET", "/api/alerts/changed")[1]["inventory"]["device_internet"]
+            self.assertIn({"name": "tablet", "mac": mac, "rule": 30}, changed)
+            request("PUT", f"/api/inventory/{mac}", {"internet_alert": "off"})
+            self.assertEqual(inventory.internet_alerts()[mac], "off")
+            inventory.forget(mac)
+            self.assertNotIn(mac, inventory.internet_alerts())
+        finally:
+            inventory.forget(mac)
+            inventory.set_internet_alert(mac, "")
+
     def test_unifi_rates_are_the_devices_download_and_upload(self):
         import unifi
         wifi = {"tx_bytes-r": 1_000_000, "rx_bytes-r": 50_000}

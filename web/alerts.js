@@ -548,6 +548,7 @@ async function loadChangedAlerts() {
   const devs = inv ? [
     ...inv.quiet_devices.map(n => li(n, "quiet: never announced")),
     ...inv.device_wifi.map(x => li(x.name, `weak Wi-Fi ${wifiRule(x.rule)}`)),
+    ...(inv.device_internet || []).map(x => li(x.name, `internet use ${x.rule === "off" ? "never reported" : `reported above ${x.rule}%`}`)),
   ] : [];
   const html = section("Alert rules", "#/settings/alerts/overview", "Open alert rules", "Values changed from the defaults, for all devices, a template, a tag or one device.", rules)
     + section("Maintenance windows", "#/settings/maintenance", "Open maintenance", "While a window is on, its devices raise no problems and send no messages.", maint)

@@ -81,7 +81,8 @@ BUILTIN: List[Tuple] = [
      "(the link speed while they are not set). Raised on the gateway."),
     ("client_busy", "Internet", "One device using much of the internet", "warning", 50, "%", 5, 100, 10, "off",
      "A device's download or upload as UniFi measures it, against your internet speeds in Settings, Internet. "
-     "Needs UniFi (Settings, Integrations). Raised on the device when it is monitored, otherwise on the gateway."),
+     "Needs UniFi (Settings, Integrations). Raised on the device when it is monitored, otherwise on the gateway. "
+     "A device can have a line of its own, or be left out, in the Inventory (Edit)."),
     ("pve_guest_down", "Proxmox", "Guest not running", "warning", None, "", None, None, 5, "on",
      "A VM or container set to start at boot is not running. Shown on the guest when it is monitored, otherwise on its node."),
     ("pve_guest_restarts", "Proxmox", "Guest keeps restarting", "warning", 3, "per hour", 2, 60, 0, "off",

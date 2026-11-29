@@ -15,6 +15,12 @@ Version numbers were not recorded per release before 0.3.0, so releases 1 to 19 
 
 ## Releases
 
+### 1.5.0: Release 54, Internet use per device (2026-11-29)
+
+- Each device in the Inventory can have its own internet use line: Edit, Internet use. A child's tablet can be reported at 25% while the rest stay at the usual line.
+- A device that is meant to fill the line, such as a backup box, can be left out instead.
+- A line of its own works even while the alert is off for everyone else. It shows in the Inventory list and under Notifications, Changed alerts.
+
 ### 1.4.0: Release 53, Your internet speeds (2026-11-29)
 
 - Settings has a new Internet page: enter the download and upload speeds your internet plan gives you.

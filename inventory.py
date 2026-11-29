@@ -22,6 +22,11 @@ Inventory's Edit window. Kept by MAC, so it follows the device from one access p
 A whole Wi-Fi network can have such a rule too (WIFI_NET_ALERT_KEY), for a guest network whose
 phones change their address; a device's own rule wins over its network's.
 
+Internet use, per device (INTERNET_ALERT_KEY): the rule "One device using much of the internet" can be
+left out for a device ("off", a backup box that is meant to fill the line) or given a line of its own
+(a percent of the internet speeds). A line of its own reports that device even while the rule is off
+for all devices. Kept by MAC too, so it works for devices the monitor does not watch.
+
 Quiet (kept, not announced): a device can be marked quiet, and whole Wi-Fi networks can be
 (QUIET_SSIDS_KEY, for example a tenant's SSID). A quiet device is still recorded and kept up to
 date, but it is never announced as new, not counted as new (page, digest, /changes) and not marked
@@ -45,6 +50,8 @@ WIFI_LINE_RANGE = (-95, -40)
 QUIET_SSIDS_KEY = "inventory_quiet_ssids"   # JSON list of SSIDs, internal setting
 MAX_QUIET_SSIDS = 20
 WIFI_NET_ALERT_KEY = "inventory_wifi_net_alert"   # {network name: "off" | dBm}, internal setting
+INTERNET_ALERT_KEY = "inventory_internet_alert"   # {mac: "off" | percent}, internal setting
+INTERNET_LINE_RANGE = (5, 100)
 
 
 class InventoryError(ValueError):
@@ -222,12 +229,14 @@ def listing(now: Optional[float] = None) -> Dict[str, Any]:
             "SELECT i.*, d.hostname AS device_name FROM inventory i LEFT JOIN devices d ON d.id = i.device_id "
             "ORDER BY i.known, i.last_seen DESC;")]
     alerts = wifi_alerts()
+    internet = internet_alerts()
     quiet_nets = quiet_ssids()
     ssids: Dict[str, int] = {}
     for r in rows:
         r["private"] = is_private(r["mac"])
         r["known"] = bool(r["known"])
         r["wifi_alert"] = alerts.get(r["mac"], "")
+        r["internet_alert"] = internet.get(r["mac"], "")
         r["quiet"] = bool(r["quiet"])
         r["quiet_net"] = bool(r["ssid"]) and r["ssid"].lower() in quiet_nets
         r["hushed"] = r["quiet"] or r["quiet_net"]
@@ -257,7 +266,8 @@ def edit(mac: str, fields: Dict[str, Any]) -> None:
             sets.append(f"{flag} = ?")
             args.append(1 if fields[flag] else 0)
     alert = clean_wifi_alert(fields["wifi_alert"]) if "wifi_alert" in fields else None
-    if not sets and alert is None:
+    use = clean_internet_alert(fields["internet_alert"]) if "internet_alert" in fields else None
+    if not sets and alert is None and use is None:
         raise InventoryError("Nothing to change")
     with database.get_connection() as conn:
         if sets:
@@ -269,6 +279,55 @@ def edit(mac: str, fields: Dict[str, Any]) -> None:
         raise InventoryError("No such address in the inventory")
     if alert is not None:
         set_wifi_alert(mac, alert)
+    if use is not None:
+        set_internet_alert(mac, use)
+
+
+def internet_alerts() -> Dict[str, Any]:
+    """Each device's own internet use rule: {mac: "off" | percent}. Devices not listed follow the rule."""
+    try:
+        raw = json.loads(database.get_all_settings().get(INTERNET_ALERT_KEY) or "{}")
+    except ValueError:
+        return {}
+    out: Dict[str, Any] = {}
+    for k, v in (raw.items() if isinstance(raw, dict) else ()):
+        mac = normalise_mac(k)
+        try:
+            v = clean_internet_alert(v)
+        except InventoryError:
+            continue
+        if mac and v != "":
+            out[mac] = v
+    return out
+
+
+def clean_internet_alert(v: Any) -> Any:
+    """"" (as usual), "off" (never) or a whole percent within INTERNET_LINE_RANGE."""
+    if v is None or str(v).strip() in ("", "usual"):
+        return ""
+    if str(v).strip().lower() == "off":
+        return "off"
+    try:
+        n = int(float(str(v).strip()))
+    except ValueError:
+        raise InventoryError("Internet use is as usual, off, or a line in percent") from None
+    lo, hi = INTERNET_LINE_RANGE
+    if not lo <= n <= hi:
+        raise InventoryError(f"The internet use line is between {lo} and {hi}%")
+    return n
+
+
+def set_internet_alert(mac: str, value: Any) -> None:
+    mac = normalise_mac(mac)
+    if not mac:
+        raise InventoryError("Not a MAC address")
+    value = clean_internet_alert(value)
+    alerts = internet_alerts()
+    if value == "":
+        alerts.pop(mac, None)
+    else:
+        alerts[mac] = value
+    database.set_internal_setting(INTERNET_ALERT_KEY, json.dumps(alerts, sort_keys=True))
 
 
 def wifi_alerts() -> Dict[str, Any]:
@@ -446,4 +505,6 @@ def forget(mac: str) -> bool:
         conn.commit()
     if n and mac in wifi_alerts():
         set_wifi_alert(mac, "")
+    if n and mac in internet_alerts():
+        set_internet_alert(mac, "")
     return bool(n)
