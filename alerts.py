@@ -76,6 +76,12 @@ BUILTIN: List[Tuple] = [
      "UniFi: an access point has devices whose signal is weaker than this (-67 dBm is good for calls, below -80 barely works)."),
     ("port_errors", "Network", "Port errors", "warning", 1, "per poll", 1, 1000000, 0, "off",
      "Errors counted on a switch or host port since the previous poll."),
+    ("wan_busy", "Internet", "Internet connection busy", "warning", 90, "%", 10, 100, 10, "off",
+     "Download or upload on the gateway's WAN, averaged over a poll, against your internet speeds in Settings, Internet "
+     "(the link speed while they are not set). Raised on the gateway."),
+    ("client_busy", "Internet", "One device using much of the internet", "warning", 50, "%", 5, 100, 10, "off",
+     "A device's download or upload as UniFi measures it, against your internet speeds in Settings, Internet. "
+     "Needs UniFi (Settings, Integrations). Raised on the device when it is monitored, otherwise on the gateway."),
     ("pve_guest_down", "Proxmox", "Guest not running", "warning", None, "", None, None, 5, "on",
      "A VM or container set to start at boot is not running. Shown on the guest when it is monitored, otherwise on its node."),
     ("pve_guest_restarts", "Proxmox", "Guest keeps restarting", "warning", 3, "per hour", 2, 60, 0, "off",
@@ -90,6 +96,9 @@ BUILTIN: List[Tuple] = [
      "Raised on the host where a step failed, until the workflow's next run gets past it. "
      "The Telegram message for a run is the 'Workflow finished' notification."),
 ]
+
+# Rules that are off until someone switches them on (new kinds of alert an update should not start on its own).
+OFF_BY_DEFAULT = {"wan_busy", "client_busy"}
 
 # Problem key prefix -> built-in rule, where they differ.
 KEY_RULE = {"storage": "disk_full", "volume_full": "disk_full"}
@@ -153,7 +162,7 @@ def catalogue(profiles: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 
 def defaults(rule: Dict[str, Any]) -> Dict[str, Any]:
-    return {"enabled": True, "severity": rule["severity"], "threshold": rule["threshold"],
+    return {"enabled": rule["id"] not in OFF_BY_DEFAULT, "severity": rule["severity"], "threshold": rule["threshold"],
             "for_minutes": rule["for_minutes"], "telegram": "default", "resolved": rule["resolved"], "sound": "default"}
 
 

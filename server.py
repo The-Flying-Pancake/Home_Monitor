@@ -191,6 +191,11 @@ SETTINGS_SCHEMA = [
      "Caps extra load when several device pages are open."),
     ("wan_sample_interval", "polling", "WAN peak sampling", "int", "s", 0, 60, "10",
      "Reads the WAN counters this often and stores the highest rate seen per poll interval, so short bursts such as a speed test show up. 0 turns it off."),
+    ("wan_plan_down", "internet", "Download speed", "int", "Mbit/s", 0, 100000, "0",
+     "What your internet plan gives you, as a speed test shows it. The Dashboard's WAN tile shows how much of it is in "
+     "use, and the alerts below measure against it. 0: not set, the WAN link speed is used."),
+    ("wan_plan_up", "internet", "Upload speed", "int", "Mbit/s", 0, 100000, "0",
+     "The same for sending. 0: not set, the WAN link speed is used."),
     ("problem_resolve_minutes", "alerts", "Resolve after", "int", "min", 0, 120, "5",
      "A threshold problem must stay clear this long before it counts as resolved. Prevents flapping. Reachability resolves immediately."),
     ("raw_retention_days", "retention", "Raw samples", "int", "days", 1, 90, "7",
@@ -2545,7 +2550,76 @@ def device_problems(device: Dict[str, Any], m: Dict[str, float],
     uptime = m.get("uptime_seconds")
     if uptime is not None and uptime < RECENT_REBOOT_SECONDS:
         add("restarted", "restarted", f"Restarted {uptime / 60:.0f} minutes ago")
+    wan_busy_problems(interfaces, profile, add, limit)
     lan_service_problems(device, m, tables, add, limit)
+    return out
+
+
+def _mbit(bps: float) -> str:
+    return f"{bps / 1e6:.0f} Mbit/s" if bps >= 10e6 else f"{bps / 1e6:.1f} Mbit/s"
+
+
+def wan_busy_problems(interfaces: Dict[str, Dict[str, Any]], profile: Optional[Dict[str, Any]],
+                      add: Callable, limit: Callable, plan: Optional[Dict[str, Optional[int]]] = None) -> None:
+    """Internet connection busy: a WAN link (named by the profile's wan_ metrics) whose download or upload,
+    averaged over the last poll, is at the threshold share of the internet speeds (or of the link speed)."""
+    names = {m["if_name"] for m in (profile or {}).get("metrics", []) if m.get("if_name") and m["key"].startswith("wan_")}
+    busy = limit("wan_busy") if names else None
+    if busy is None:
+        return
+    plan = plan if plan is not None else wan_plan()
+    for idx, r in interfaces.items():
+        if r.get("label") not in names or r.get("oper") != 1:
+            continue
+        cap = wan_capacity(r, plan)
+        full = [(word, r[key], cap[f"cap_{d}_mbps"], cap[f"use_{d}_pct"])
+                for word, d, key in (("download", "down", "in_bps"), ("upload", "up", "out_bps"))
+                if is_number(cap[f"use_{d}_pct"]) and cap[f"use_{d}_pct"] >= busy]
+        if full:
+            what = " and ".join(f"{word} {_mbit(bps)}, {pct:.0f}% of {mbps:g} Mbit/s" for word, bps, mbps, pct in full)
+            add("wan_busy", f"wan_busy:{r.get('if_index', idx)}", f"Internet busy on {r['label']}: {what} (threshold {busy:g}%)")
+
+
+CLIENT_TRAFFIC_FRESH = 300     # UniFi's per-device rates older than this are not judged (UniFi off or failing)
+
+
+def client_busy_problems(devices: List[Dict[str, Any]], policy: alerts.Policy, now: Optional[float] = None,
+                         traffic: Optional[Dict[str, Any]] = None, wans: Optional[list] = None) -> list:
+    """One device using much of the internet: UniFi's current rates per device (unifi.TRAFFIC) against the
+    internet speeds. The problem goes on the device when it is monitored (same address or MAC), otherwise on the
+    gateway whose WAN it is measured against."""
+    now = now if now is not None else time.time()
+    traffic = traffic if traffic is not None else unifi.TRAFFIC
+    if not traffic.get("clients") or now - (traffic.get("at") or 0) > CLIENT_TRAFFIC_FRESH:
+        return []
+    wans = wans if wans is not None else wan_interfaces()
+    wan = next((w for w in wans if w.get("oper") == 1), None)
+    if not wan or not (wan.get("cap_down_mbps") or wan.get("cap_up_mbps")):
+        return []
+    gateway = next((d for d in devices if d["id"] == wan["device_id"]), None)
+    if not gateway:
+        return []
+    by_ip = {d["ip_address"]: d for d in devices}
+    by_mac: Dict[str, Dict[str, Any]] = {}
+    ids = {d["id"]: d for d in devices}
+    for r in database.get_table_all_devices("interfaces"):
+        if r.get("mac") and r["device_id"] in ids:
+            by_mac.setdefault(str(r["mac"]).lower(), ids[r["device_id"]])
+    out = []
+    for c in traffic["clients"]:
+        target = by_ip.get(c.get("ip") or "") or by_mac.get(c.get("mac") or "") or gateway
+        r = policy.for_device(target)("client_busy")
+        if not r["enabled"] or not is_number(r["threshold"]):
+            continue
+        full = []
+        for word, d in (("download", "down"), ("upload", "up")):
+            bps, mbps = c.get(f"{d}_bps"), wan.get(f"cap_{d}_mbps")
+            if is_number(bps) and mbps and bps / (mbps * 1e6) * 100 >= r["threshold"]:
+                full.append(f"{word} {_mbit(bps)}, {bps / (mbps * 1e6) * 100:.0f}% of {mbps:g} Mbit/s")
+        if full:
+            name = c.get("name") or c.get("ip") or c.get("mac")
+            out.append(_problem(target, r, "client_busy", f"client_busy:{c.get('mac')}",
+                                f"{name} is using much of the internet: {' and '.join(full)} (threshold {r['threshold']:g}%)"))
     return out
 
 
@@ -2630,6 +2704,8 @@ def evaluate_problems() -> list:
             out.extend(custom_oid_problems(d))
             out.extend(forecast_problems(d, rule, forecasts.get(d["id"], [])))
     out.extend(proxmox_problems(devices, policy))
+    if unifi.is_enabled():
+        out.extend(client_busy_problems(devices, policy))
     return root_cause(out, devices)
 
 
@@ -2936,9 +3012,30 @@ def short_term_metric_keys() -> set:
     return out
 
 
+def wan_plan(settings: Optional[Dict[str, str]] = None) -> Dict[str, Optional[int]]:
+    """The internet speeds the owner entered (Settings, Internet), in Mbit/s; None while not set."""
+    settings = settings if settings is not None else database.get_all_settings()
+    return {d: (get_setting(settings, f"wan_plan_{d}") or None) for d in ("down", "up")}
+
+
+def wan_capacity(w: Dict[str, Any], plan: Dict[str, Optional[int]]) -> Dict[str, Any]:
+    """What a WAN link is measured against: the plan's speeds, or the link speed while they are not set,
+    and how full each direction is (percent, from the poll averages)."""
+    link = w.get("speed_mbps") if is_number(w.get("speed_mbps")) and w["speed_mbps"] > 0 else None
+    out: Dict[str, Any] = {"plan_down_mbps": plan.get("down"), "plan_up_mbps": plan.get("up")}
+    for d, key in (("down", "in_bps"), ("up", "out_bps")):
+        cap = plan.get(d) or link
+        out[f"cap_{d}_mbps"] = cap
+        v = w.get(key)
+        out[f"use_{d}_pct"] = round(v / (cap * 1e6) * 100, 1) if cap and is_number(v) else None
+    return out
+
+
 def wan_interfaces() -> list:
-    """WAN uplinks: interfaces named by a profile metric whose key starts with "wan_"."""
+    """WAN uplinks: interfaces named by a profile metric whose key starts with "wan_", each with the internet
+    speeds it is measured against and how full it is (wan_capacity)."""
     profiles = {p["profile_id"]: p for p in poller.load_hardware_profiles()}
+    plan = wan_plan()
     out = []
     for d in database.list_devices():
         names = {m["if_name"] for m in profiles.get(d["profile_id"], {}).get("metrics", [])
@@ -2950,11 +3047,12 @@ def wan_interfaces() -> list:
             if r.get("label") in names:
                 if latest is None:
                     latest = {m["metric_key"]: m["value"] for m in database.get_latest_metrics(d["id"])}
-                out.append({"device_id": d["id"], "hostname": d["hostname"], "if_index": r["if_index"],
-                            "label": r["label"], "oper": r.get("oper"), "speed_mbps": r.get("speed_mbps"),
-                            "in_bps": r.get("in_bps"), "out_bps": r.get("out_bps"),
-                            "in_peak_bps": latest.get(f"if.{r['if_index']}.in_peak_bps"),
-                            "out_peak_bps": latest.get(f"if.{r['if_index']}.out_peak_bps")})
+                w = {"device_id": d["id"], "hostname": d["hostname"], "if_index": r["if_index"],
+                     "label": r["label"], "oper": r.get("oper"), "speed_mbps": r.get("speed_mbps"),
+                     "in_bps": r.get("in_bps"), "out_bps": r.get("out_bps"),
+                     "in_peak_bps": latest.get(f"if.{r['if_index']}.in_peak_bps"),
+                     "out_peak_bps": latest.get(f"if.{r['if_index']}.out_peak_bps")}
+                out.append(dict(w, **wan_capacity(w, plan)))
     return out
 
 
@@ -3127,6 +3225,9 @@ def map_view() -> Dict[str, Any]:
                 isinstance(w.get(key), (int, float)) for w in wans) else None
             internet = {"down": total("in_bps"), "up": total("out_bps"), "speed": total("speed_mbps"),
                         "links": [w["label"] for w in wans]}
+            plan = wan_plan()
+            if plan["down"] or plan["up"]:
+                internet.update(plan_down=plan["down"], plan_up=plan["up"])
     return {"nodes": nodes, "links": links_list, "root": root, "parent": parent, "internet": internet,
             "positions": database.get_map_positions(), "object_kinds": list(database.MAP_OBJECT_KINDS)}
 
@@ -7862,7 +7963,7 @@ def format_duration(seconds: float) -> str:
 
 
 scheduler = PollScheduler()
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 # When the installer that delivered this code was built (deploy/build.py writes BUILD beside it);
 # empty when running from the source tree.
 try:

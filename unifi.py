@@ -114,6 +114,7 @@ class Session:
 
 SESSION = Session()
 LAST: Dict[str, Any] = {"at": None, "error": None, "clients": None, "aps": None}
+TRAFFIC: Dict[str, Any] = {"at": None, "clients": []}
 
 
 def _login(cfg: Dict[str, str]) -> None:
@@ -250,8 +251,20 @@ def clients(cfg: Dict[str, str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, A
             "retries": _num(s.get("tx_retries")), "roams": _num(s.get("roam_count")),
             "experience": _num(s.get("satisfaction")), "uptime": _num(s.get("uptime")),
             "sw_mac": (s.get("sw_mac") or "").lower(), "sw_port": s.get("sw_port"),
+            "down_bps": _rate(s, "tx", wired), "up_bps": _rate(s, "rx", wired),
         })
     return out, infra
+
+
+def _rate(s: Dict[str, Any], way: str, wired: bool) -> Optional[float]:
+    """A device's current rate in bits per second, as UniFi measures it. UniFi counts from the network's side:
+    what it sends (tx) is the device's download, what it receives (rx) its upload. Wired devices carry their
+    switch port's figures under wired-."""
+    for key in ((f"wired-{way}_bytes-r", f"{way}_bytes-r") if wired else (f"{way}_bytes-r",)):
+        v = _num(s.get(key))
+        if v is not None and v >= 0:
+            return v * 8
+    return None
 
 
 def ap_device(ap: Dict[str, Any], devices: List[Dict[str, Any]], macs: Dict[int, set]) -> Optional[Dict[str, Any]]:
@@ -294,6 +307,9 @@ def run(devices: List[Dict[str, Any]], weak_dbm: float, now: Optional[float] = N
         "at": int(now), "devices": infra,
         "clients": [{k: c.get(k) for k in ("mac", "ip", "wired", "ap_mac", "sw_mac", "sw_port")} for c in rows]}))
     LAST.update(at=int(now), error=None, clients=len(rows), aps=len(aps))
+    # Each device's current rates, for the alert "One device using much of the internet" (in memory only).
+    TRAFFIC.update(at=int(now), clients=[{k: c.get(k) for k in ("mac", "ip", "name", "down_bps", "up_bps")}
+                                         for c in rows if c.get("down_bps") or c.get("up_bps")])
     return rows
 
 

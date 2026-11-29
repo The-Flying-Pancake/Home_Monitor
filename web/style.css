@@ -958,7 +958,7 @@ tr.group-row.collapsed td::before { content: "\25B8  "; }
 .avail-tile.warn { border-left: 3px solid var(--yellow-bright); }
 .avail-tile:hover { border-color: var(--border-highlight); }
 
-.wan-head { display: flex; gap: 24px; align-items: baseline; margin-bottom: 6px; }
+.wan-head { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; margin-bottom: 6px; }
 .wan-head .stat-num { font-size: 16px; }
 
 /* Alert rules editor */
@@ -2367,6 +2367,9 @@ html:not([data-auth="in"]) .modal-backdrop:not(.dialog-backdrop), html:not([data
 .ar-wifi-table td { vertical-align: middle; }
 .ar-wifi-table input[type="number"] { width: 80px; margin-left: 6px; }
 .ar-wifi-actions { margin-top: 10px; }
+.internet-alerts { margin-top: 18px; }
+.internet-alerts h4 { margin: 0 0 4px; }
+.ia-actions { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 10px; }
 
 /* Map: traffic on links (the Traffic button). */
 .map-rate-tag rect { fill: var(--info-bg, var(--panel)); stroke: var(--blue); }

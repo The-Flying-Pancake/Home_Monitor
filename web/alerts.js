@@ -411,6 +411,111 @@ function initAlertRules() {
   });
 }
 
+/* Settings, Internet: the two internet alerts, set right under the speeds they measure against. These are the
+ * same rules as in Alert rules (for all devices): a change here shows there and the other way round. A template,
+ * tag or device can still have its own values, set in Alert rules. */
+const IA_RULES = ["wan_busy", "client_busy"];
+let iaData = null;
+let iaPending = {};
+
+function internetAlertsPanel() {
+  return `<div class="internet-alerts" id="internet-alerts">
+    <h4>Alerts</h4>
+    <p class="form-help">Off until you switch them on. Wait: how long it must last before a problem opens (0 = at once).
+      These are the same rules as in <a href="#/settings/alerts">Alert rules</a>, for all devices.</p>
+    <div class="ar-table-wrap"><table class="ar-table" id="ia-table">
+      <thead><tr><th>Alert</th><th>On</th><th>At</th><th>Wait</th><th>Severity</th><th class="ia-tg">Telegram</th></tr></thead>
+      <tbody id="ia-body"><tr><td colspan="6" class="dim">Loading...</td></tr></tbody>
+    </table></div>
+    <div class="ia-actions"><span class="dim" id="ia-dirty"></span>
+      <button class="btn btn-primary hidden" type="button" id="ia-save">Save alerts</button></div>
+  </div>`;
+}
+
+async function loadInternetAlerts() {
+  if (!document.getElementById("ia-body")) return;
+  try {
+    iaData = await api("/api/alert-rules?scope=global&target=");
+  } catch (err) {
+    document.getElementById("ia-body").innerHTML = `<tr><td colspan="6" class="form-error">${escapeHtml(err.message)}</td></tr>`;
+    return;
+  }
+  iaPending = {};
+  renderInternetAlerts();
+}
+
+function iaValue(rule, field) {
+  const k = `${rule.id}|${field}`;
+  return k in iaPending ? iaPending[k] : rule.effective[field];
+}
+
+function renderInternetAlerts() {
+  const body = document.getElementById("ia-body");
+  if (!body || !iaData) return;
+  const canEdit = can("settings.alerts");
+  const telegramOn = cachedSettings.telegram_enabled === "on";
+  document.querySelectorAll("#ia-table .ia-tg").forEach(th => th.classList.toggle("hidden", !telegramOn));
+  const dis = canEdit ? "" : "disabled";
+  const attrs = (r, f) => `data-ia-rule="${escapeHtml(r.id)}" data-ia-field="${escapeHtml(f)}" ${dis}`;
+  const opts = (pairs, value) => pairs.map(([v, l]) => `<option value="${escapeHtml(v)}" ${v === value ? "selected" : ""}>${escapeHtml(l)}</option>`).join("");
+  body.innerHTML = IA_RULES.map(id => iaData.rules.find(r => r.id === id)).filter(Boolean).map(r => {
+    const on = iaValue(r, "enabled");
+    return `<tr class="${on ? "" : "ar-off"}">
+      <td class="text-cell"><strong>${escapeHtml(r.label)}</strong><div class="dim ar-rule-help">${escapeHtml(r.help || "")}</div></td>
+      <td><input type="checkbox" ${attrs(r, "enabled")} ${on ? "checked" : ""} aria-label="${escapeHtml(r.label)}: on"></td>
+      <td>${on ? `<input type="number" class="ar-num" ${attrs(r, "threshold")} value="${escapeHtml(iaValue(r, "threshold"))}" min="${escapeHtml(r.min)}" max="${escapeHtml(r.max)}" step="1"> <span class="unit">%</span>` : ""}</td>
+      <td>${on ? `<input type="number" class="ar-num" ${attrs(r, "for_minutes")} value="${escapeHtml(iaValue(r, "for_minutes"))}" min="0" max="1440" step="1"> <span class="unit">min</span>` : ""}</td>
+      <td>${on ? `<select ${attrs(r, "severity")} class="ar-sev ar-sev-${escapeHtml(iaValue(r, "severity"))}">${opts(iaData.severities.map(s => [s, s]), iaValue(r, "severity"))}</select>` : `<span class="dim">Off</span>`}</td>
+      ${telegramOn ? `<td>${on ? `<select ${attrs(r, "telegram")}>${opts(Object.entries(AR_TELEGRAM), iaValue(r, "telegram"))}</select>` : ""}</td>` : ""}
+    </tr>`;
+  }).join("");
+  const n = Object.keys(iaPending).length;
+  document.getElementById("ia-dirty").textContent = n ? `${n} unsaved change${n > 1 ? "s" : ""}` : "";
+  document.getElementById("ia-save").classList.toggle("hidden", !n);
+}
+
+function initInternetAlerts() {
+  registerUnsavedGuard(target => {
+    const n = Object.keys(iaPending).length;
+    if (!n || (target && target.startsWith("#/settings/internet"))) return "";
+    return `${n} internet alert change${n === 1 ? "" : "s"}`;
+  });
+  window.addEventListener("discardunsaved", () => { iaPending = {}; });
+  const root = document.getElementById("settings-sections");
+  root.addEventListener("change", ev => {
+    const el = ev.target.closest("[data-ia-field]");
+    if (!el || !iaData) return;
+    const rule = iaData.rules.find(r => r.id === el.dataset.iaRule);
+    const field = el.dataset.iaField;
+    let value = field === "enabled" ? el.checked : field === "threshold" ? Number(el.value)
+      : field === "for_minutes" ? parseInt(el.value, 10) : el.value;
+    if ((field === "threshold" || field === "for_minutes") && (el.value === "" || !isFinite(value))) return;
+    const k = `${rule.id}|${field}`;
+    if (value === rule.effective[field]) delete iaPending[k]; else iaPending[k] = value;
+    renderInternetAlerts();
+  });
+  root.addEventListener("click", async ev => {
+    if (ev.target.id !== "ia-save") return;
+    const changes = Object.entries(iaPending).map(([k, value]) => {
+      const [rule_id, field] = k.split("|");
+      return { rule_id, field, value };
+    });
+    ev.target.disabled = true;
+    try {
+      iaData = await api("/api/alert-rules", { method: "PUT", body: { scope: "global", target: "", changes } });
+      iaPending = {};
+      renderInternetAlerts();
+      showToast("Internet alerts saved", "success");
+      // The Alert rules table shows the same values: read them again when it shows all devices.
+      if (arScope.scope === "global" && !Object.keys(arPending).length) loadAlertRules("global", "");
+    } catch (err) {
+      showToast(`Could not save: ${err.message}`, "error");
+    } finally {
+      ev.target.disabled = false;
+    }
+  });
+}
+
 /** Settings, Notifications, Changed alerts: every place an alert was changed from its default, so
  *  nothing set months ago has to be remembered. Each line links to where it is changed. */
 async function loadChangedAlerts() {

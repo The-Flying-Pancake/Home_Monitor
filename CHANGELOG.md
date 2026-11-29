@@ -15,6 +15,14 @@ Version numbers were not recorded per release before 0.3.0, so releases 1 to 19 
 
 ## Releases
 
+### 1.4.0: Release 53, Your internet speeds (2026-11-29)
+
+- Settings has a new Internet page: enter the download and upload speeds your internet plan gives you.
+- The Dashboard's WAN tile shows those speeds with how much of each is in use. The Status summary and the map's Internet show it too.
+- A new alert tells you when the internet stays busy: download or upload at a share of your speeds for as long as you choose.
+- Another tells you when one device uses much of the internet, from what UniFi measures. It goes on that device when the monitor knows it.
+- Both alerts are off until you switch them on, right on the Internet page or under Alert rules.
+
 ### 1.3.0: Release 52, Made for your phone (2026-11-29)
 
 - On a phone, wide tables turn into cards: each row is one card with its column names, so nothing is cut off or needs scrolling sideways. The event log is the clearest example.

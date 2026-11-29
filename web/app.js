@@ -41,6 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initMap();
   initWorkflows();
   initAlertRules();
+  initInternetAlerts();
   initSetup();
   ensureSession()
     .then(() => Promise.all([loadSettingValues(), loadProfiles(), refreshSetupNav()]))
@@ -377,6 +378,10 @@ function formatSpeed(mbps) {
   return mbps >= 1000 ? `${mbps / 1000} Gbps` : `${Number(mbps)} Mbps`;
 }
 
+/** A share in percent: one decimal below 10, whole above. */
+function formatPct(v) {
+  return isNum(v) ? `${v < 10 ? v.toFixed(1) : v.toFixed(0)}%` : "-";
+}
 function formatAgo(ts) {
   if (!ts) return "Never";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
@@ -3199,6 +3204,7 @@ const SETTINGS_SECTIONS = [
   ["alerts", "Alert rules", "Every condition that opens a problem: whether it is on, its threshold, how long it must last, its severity and whether Telegram hears about it. Set for all devices, a template, a tag or one device.", "Monitoring", "settings.alerts"],
   ["notify", "Notifications", "Messages to your phone through a Telegram bot. Each event can be switched on or off and has its own message text.", "Monitoring", "settings.notifications"],
   ["polling", "Polling", "How often devices are checked. Shorter intervals give finer graphs and a larger database.", "Monitoring", "settings.system"],
+  ["internet", "Internet connection", "Your internet speeds, as your plan or a speed test gives them. The Dashboard's WAN tile shows how much of them is in use, and the two alerts below can tell you when the internet or one device runs busy.", "Monitoring", "settings.system"],
   ["snmp", "SNMP defaults", "Used when adding a device. Every device can override these in its Edit dialog.", "Monitoring", "settings.system"],
   ["live", "Live mode", "Faster polling for the device page you have open. Live samples are held in memory for 15 minutes and never written to the database.", "Monitoring", "settings.system"],
   ["groups", "Groups and tags", "", "Monitoring", "devices.manage"],
@@ -3286,6 +3292,7 @@ function settingsSectionsShown() {
  * under your name at the top right. */
 const SETTINGS_PAGES = [
   { id: "checking", title: "Checking devices", group: "Monitoring", cards: ["polling", "snmp", "live"] },
+  { id: "internet", title: "Internet", group: "Monitoring", cards: ["internet"] },
   { id: "groups", title: "Groups and tags", group: "Monitoring", cards: ["groups"] },
   { id: "alerts", title: "Alert rules", group: "Alerts", cards: ["alerts"] },
   { id: "notify", title: "Notifications", group: "Alerts", cards: ["notify"] },
@@ -3367,6 +3374,7 @@ function showSettingsSection(id) {
   if (visible.includes("pihole")) loadLanSettings("pihole");
   if (visible.includes("unifi")) loadLanSettings("unifi");
   if (visible.includes("groups")) loadTaxonomy().then(renderTaxonomySettings);
+  if (visible.includes("internet")) loadInternetAlerts();
 }
 
 function renderSettings(values, system) {
@@ -3404,6 +3412,7 @@ function renderSettings(values, system) {
     if (id === "notify") extra = notifyPanel() + `<div id="bot-builder" class="bot-builder" data-ntab="commands"></div>`
       + `<div id="notify-changed" class="notify-changed" data-ntab="changed"></div>`;
     if (id === "alerts") extra = alertRulesPanel();
+    if (id === "internet") extra = internetAlertsPanel();
     const note = readOnly ? `<div class="panel-note-bar warn">Your account can view these settings but not change them.</div>` : "";
     return `<section class="settings-card${readOnly ? " read-only" : ""}" id="settings-${escapeHtml(id)}" data-card="${escapeHtml(id)}">
       <div class="settings-card-head"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(blurb)}${SECTION_LINKS[id] || ""}</p></div>
@@ -4598,7 +4607,7 @@ const DASH_RENDER = {
       ${high ? statTile(`${crit} / ${high} / ${warn}`, "Critical / high / warning", crit || high ? "stat-bad" : "stat-warn", "#/devices/problems")
         : statTile(`${crit} / ${warn}`, "Critical / warning", crit ? "stat-bad" : warn ? "stat-warn" : "", "#/devices/problems")}
       ${statTile(clients, "Wireless clients", "", "#/devices/wireless")}
-      ${wan ? statTile(`${formatBps(wan.in_bps)}`, `WAN down (up ${formatBps(wan.out_bps)})`, wan.oper === 1 ? "" : "stat-bad", `#/device/${wan.device_id}/ports`) : ""}
+      ${wan ? statTile(`${formatBps(wan.in_bps)}`, `WAN down (up ${formatBps(wan.out_bps)})${wan.plan_down_mbps ? `, ${formatPct(wan.use_down_pct)} of ${formatSpeed(wan.plan_down_mbps)}` : ""}`, wan.oper === 1 ? "" : "stat-bad", `#/device/${wan.device_id}/ports`) : ""}
     </div>`;
   },
 
@@ -4663,6 +4672,10 @@ const DASH_RENDER = {
       stat(x.oper === 1 ? "UP" : "DOWN", "Link", x.oper === 1 ? "stat-ok" : "stat-bad") +
       stat(formatBps(x.in_bps), "Download avg") + stat(formatBps(x.out_bps), "Upload avg") +
       stat(formatBps(x.in_peak_bps), "Download peak") + stat(formatBps(x.out_peak_bps), "Upload peak") +
+      // The internet speeds (Settings, Internet) and how full they are; nothing while they are not set.
+      (x.plan_down_mbps || x.plan_up_mbps
+        ? stat(`${formatSpeed(x.plan_down_mbps)} / ${formatSpeed(x.plan_up_mbps)}`, "Your internet (down / up)") +
+          stat(`${formatPct(x.use_down_pct)} / ${formatPct(x.use_up_pct)}`, "In use (down / up)") : "") +
       stat(formatSpeed(x.speed_mbps), "Link speed");
   },
 

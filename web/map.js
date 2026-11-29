@@ -920,7 +920,9 @@ function mapInternet(pos) {
   if (mapTraffic && net) {
     const text = `\u2193${mapRate(net.down)} \u2191${mapRate(net.up)}`;
     const w = text.length * 6.3 + 12;
-    html += `<g class="map-rate-tag" transform="translate(${Math.round(cx + 26)},${Math.round(cy - 8)})"><title>${escapeHtml(`Internet: down ${mapRate(net.down)}bit/s, up ${mapRate(net.up)}bit/s`)}</title>` +
+    // With the internet speeds set (Settings, Internet): how full each direction is.
+    const share = (bps, mbps) => mbps && typeof bps === "number" ? ` (${Math.round(bps / (mbps * 1e6) * 100)}% of ${mbps} Mbit/s)` : "";
+    html += `<g class="map-rate-tag" transform="translate(${Math.round(cx + 26)},${Math.round(cy - 8)})"><title>${escapeHtml(`Internet: down ${mapRate(net.down)}bit/s${share(net.down, net.plan_down)}, up ${mapRate(net.up)}bit/s${share(net.up, net.plan_up)}`)}</title>` +
       `<rect width="${Math.round(w)}" height="16" rx="8"></rect><text x="${Math.round(w / 2)}" y="11.5">${escapeHtml(text)}</text></g>`;
   }
   return html;

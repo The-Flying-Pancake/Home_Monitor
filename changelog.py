@@ -397,6 +397,13 @@ RELEASES: List[Dict[str, Any]] = [
         "Text is a little larger on a phone and a device's six figures sit two side by side.",
         "Works the same in Classic and Modern. Nothing changes on a computer.",
     ]},
+    {"id": 53, "date": "2026-11-29", "title": "Your internet speeds", "items": [
+        "Settings has a new Internet page: enter the download and upload speeds your internet plan gives you.",
+        "The Dashboard's WAN tile shows those speeds with how much of each is in use. The Status summary and the map's Internet show it too.",
+        "A new alert tells you when the internet stays busy: download or upload at a share of your speeds for as long as you choose.",
+        "Another tells you when one device uses much of the internet, from what UniFi measures. It goes on that device when the monitor knows it.",
+        "Both alerts are off until you switch them on, right on the Internet page or under Alert rules.",
+    ]},
 ]
 LATEST = max(r["id"] for r in RELEASES)
 

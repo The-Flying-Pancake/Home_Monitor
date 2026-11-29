@@ -104,6 +104,88 @@ class TriggerTests(unittest.TestCase):
         self.assertNotIn("port_errors:3", self.problems(policy(("global", "", "port_errors", "threshold", 10.0)), tables=tables))
 
 
+class InternetTests(unittest.TestCase):
+    """The internet speeds (Settings, Internet) and the two internet alerts, both off until switched on."""
+
+    @classmethod
+    def setUpClass(cls):
+        start_api_server()
+        cls.gw = add_device("inet-gw", "192.0.2.141", profile="unifi_gateway")
+        cls.pc = add_device("inet-pc", "192.0.2.142", profile="linux_host")
+        cls.profile = next(p for p in poller.load_hardware_profiles() if p["profile_id"] == "unifi_gateway")
+
+    def wan_problems(self, p, in_bps, out_bps, plan, speed=1000):
+        d = dict(database.get_device(self.gw), status="online", snmp_status="ok")
+        tables = {"interfaces": {"5": {"if_index": 5, "label": "eth4", "oper": 1, "speed_mbps": speed,
+                                       "in_bps": in_bps, "out_bps": out_bps, "kind": "port"}}}
+        with mock.patch.object(server, "wan_plan", return_value=plan):
+            return {x["key"]: x for x in server.device_problems(d, {}, tables, p.for_device(d), profile=self.profile)}
+
+    def test_both_rules_are_off_until_switched_on(self):
+        for rule in ("wan_busy", "client_busy"):
+            self.assertFalse(policy().resolve(rule)[0]["enabled"], rule)
+        self.assertNotIn("wan_busy:5", self.wan_problems(policy(), 990e6, 1e6, {"down": None, "up": None}))
+
+    def test_wan_busy_against_the_plan_or_the_link(self):
+        on = policy(("global", "", "wan_busy", "enabled", True))
+        # 470 of a 500 Mbit/s plan is 94%: busy. The same 470 of the 1 Gbit/s link is not.
+        probs = self.wan_problems(on, 470e6, 10e6, {"down": 500, "up": 50})
+        self.assertIn("download 470 Mbit/s, 94% of 500 Mbit/s", probs["wan_busy:5"]["message"])
+        self.assertNotIn("upload", probs["wan_busy:5"]["message"])
+        self.assertEqual(probs["wan_busy:5"]["for_s"], 600)
+        self.assertNotIn("wan_busy:5", self.wan_problems(on, 470e6, 10e6, {"down": None, "up": None}))
+        # Without speeds the link speed counts; upload alone can be busy.
+        self.assertIn("upload", self.wan_problems(on, 1e6, 950e6, {"down": None, "up": None})["wan_busy:5"]["message"])
+        # A lower line and no wait: the owner's own choice.
+        low = policy(("global", "", "wan_busy", "enabled", True), ("global", "", "wan_busy", "threshold", 50.0),
+                     ("global", "", "wan_busy", "for_minutes", 0))
+        probs = self.wan_problems(low, 260e6, 1e6, {"down": 500, "up": 50})
+        self.assertEqual(probs["wan_busy:5"]["for_s"], 0)
+
+    def test_capacity_figures(self):
+        w = {"speed_mbps": 1000, "in_bps": 250e6, "out_bps": 5e6}
+        self.assertEqual(server.wan_capacity(w, {"down": 500, "up": 50}),
+                         {"plan_down_mbps": 500, "plan_up_mbps": 50, "cap_down_mbps": 500, "cap_up_mbps": 50,
+                          "use_down_pct": 50.0, "use_up_pct": 10.0})
+        self.assertEqual(server.wan_capacity(w, {"down": None, "up": None})["use_down_pct"], 25.0)
+        self.assertIsNone(server.wan_capacity({"speed_mbps": 0, "in_bps": 1e6}, {"down": None, "up": None})["use_down_pct"])
+
+    def test_plan_setting_reads_zero_as_not_set(self):
+        self.assertEqual(server.wan_plan({"wan_plan_down": "0", "wan_plan_up": "40"}), {"down": None, "up": 40})
+
+    def test_one_device_busy(self):
+        devices = [dict(database.get_device(self.gw), status="online"), dict(database.get_device(self.pc), status="online")]
+        wans = [{"device_id": self.gw, "oper": 1, "cap_down_mbps": 500, "cap_up_mbps": 50}]
+        traffic = {"at": 1000, "clients": [
+            {"mac": "aa:bb:cc:00:00:01", "ip": "192.0.2.142", "name": "inet-pc", "down_bps": 300e6, "up_bps": 1e6},
+            {"mac": "aa:bb:cc:00:00:02", "ip": "192.0.2.199", "name": "Games console", "down_bps": 10e6, "up_bps": 40e6},
+            {"mac": "aa:bb:cc:00:00:03", "ip": "192.0.2.198", "name": "Phone", "down_bps": 20e6, "up_bps": 1e6}]}
+        run = lambda p, now=1010: {x["key"]: x for x in server.client_busy_problems(devices, p, now, traffic, wans)}
+        self.assertEqual(run(policy()), {})                       # off until switched on
+        on = policy(("global", "", "client_busy", "enabled", True))
+        probs = run(on)
+        self.assertEqual(set(probs), {"client_busy:aa:bb:cc:00:00:01", "client_busy:aa:bb:cc:00:00:02"})
+        # A monitored device carries its own problem; one UniFi knows but the monitor does not goes on the gateway.
+        self.assertEqual(probs["client_busy:aa:bb:cc:00:00:01"]["device_id"], self.pc)
+        self.assertIn("download 300 Mbit/s, 60% of 500 Mbit/s", probs["client_busy:aa:bb:cc:00:00:01"]["message"])
+        self.assertEqual(probs["client_busy:aa:bb:cc:00:00:02"]["device_id"], self.gw)
+        self.assertIn("Games console is using much of the internet: upload 40 Mbit/s, 80% of 50 Mbit/s",
+                      probs["client_busy:aa:bb:cc:00:00:02"]["message"])
+        # A device of its own can be left out; old readings (UniFi off or failing) are not judged.
+        mine = policy(("global", "", "client_busy", "enabled", True), ("device", str(self.pc), "client_busy", "enabled", False))
+        self.assertEqual(set(run(mine)), {"client_busy:aa:bb:cc:00:00:02"})
+        self.assertEqual(run(on, now=1000 + server.CLIENT_TRAFFIC_FRESH + 1), {})
+
+    def test_unifi_rates_are_the_devices_download_and_upload(self):
+        import unifi
+        wifi = {"tx_bytes-r": 1_000_000, "rx_bytes-r": 50_000}
+        self.assertEqual((unifi._rate(wifi, "tx", False), unifi._rate(wifi, "rx", False)), (8e6, 4e5))
+        wired = {"wired-tx_bytes-r": 2_000_000, "tx_bytes-r": 1, "rx_bytes-r": 3}
+        self.assertEqual(unifi._rate(wired, "tx", True), 16e6)
+        self.assertEqual(unifi._rate(wired, "rx", True), 24.0)    # no wired- figure: the plain one
+        self.assertIsNone(unifi._rate({"tx_bytes-r": "fast"}, "tx", False))
+
+
 class WaitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

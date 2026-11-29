@@ -2031,6 +2031,36 @@ def t_alert_rules(b):
     return f"saved 93 on the template (device sees {cpu['effective']['threshold']:g} from {cpu['source']['threshold']}), reset"
 
 
+@check("Settings, Internet: the internet speeds save; the two internet alerts are off, switch on and save as Alert rules for all devices")
+def t_internet_settings(b):
+    try:
+        goto(b, "#/settings/internet")
+        b.wait_for("!!document.getElementById('setting-wan_plan_down') && !!document.querySelector('[data-ia-rule=wan_busy][data-ia-field=enabled]')")
+        assert b.eval("!document.querySelector('#view-settings [data-card=internet]').classList.contains('hidden')"), "Internet card not shown"
+        assert b.eval("!document.querySelector('[data-ia-rule=wan_busy][data-ia-field=enabled]').checked"), "wan_busy on before anyone switched it on"
+        assert b.eval("!document.querySelector('[data-ia-rule=client_busy][data-ia-field=enabled]').checked"), "client_busy on by default"
+        assert not b.eval("!!document.querySelector('[data-ia-rule=wan_busy][data-ia-field=threshold]')"), "threshold shown for a rule that is off"
+        run(b, "for (const [k, v] of [['wan_plan_down', '500'], ['wan_plan_up', '50']]) { const i = document.getElementById('setting-' + k); "
+               "i.value = v; i.dispatchEvent(new Event('input', {bubbles: true})); } true")
+        b.eval("document.getElementById('btn-save-settings').click(); true")
+        b.wait_for("(document.getElementById('settings-dirty').textContent || '') === ''")
+        s = api("/api/settings")
+        assert (s["wan_plan_down"], s["wan_plan_up"]) == ("500", "50"), s
+        b.wait_for("!!document.querySelector('[data-ia-rule=wan_busy][data-ia-field=enabled]')")
+        run(b, "const c = document.querySelector('[data-ia-rule=wan_busy][data-ia-field=enabled]'); c.checked = true; c.dispatchEvent(new Event('change', {bubbles: true})); true")
+        b.wait_for("!!document.querySelector('[data-ia-rule=wan_busy][data-ia-field=threshold]') && !document.getElementById('ia-save').classList.contains('hidden')")
+        run(b, "const i = document.querySelector('[data-ia-rule=wan_busy][data-ia-field=threshold]'); i.value = '80'; i.dispatchEvent(new Event('change', {bubbles: true})); true")
+        b.eval("document.getElementById('ia-save').click(); true")
+        b.wait_for("(document.getElementById('toast-stack').textContent || '').includes('Internet alerts saved') && document.getElementById('ia-save').classList.contains('hidden')")
+        rule = next(r for r in api("/api/alert-rules?scope=global&target=")["rules"] if r["id"] == "wan_busy")
+        assert rule["here"] == {"enabled": True, "threshold": 80.0}, rule["here"]
+        return "500 / 50 Mbit/s saved; Internet connection busy switched on at 80% for all devices"
+    finally:
+        api("/api/alert-rules", {"scope": "global", "target": "", "changes": [
+            {"rule_id": "wan_busy", "field": f, "value": None} for f in ("enabled", "threshold")]}, method="PUT")
+        api("/api/settings", {"wan_plan_down": "0", "wan_plan_up": "0"})
+
+
 @check("Shell: theme switch, menu collapse, bell, back to top")
 def t_shell(b):
     goto(b, "#/devices")
@@ -2665,7 +2695,7 @@ def main() -> int:
 
         print(f"Browser checks against {BASE} (isolated database {_env.TMP})")
         for test in shard_checks([t_login, t_dashboard, t_resize, t_move, t_columns, t_graph_tile, t_content_follows, t_map, t_sort, t_groups,
-                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
+                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_internet_settings, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
             test(browser)
     finally:
         if browser:
