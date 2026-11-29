@@ -2478,6 +2478,55 @@ def t_phone(b):
     return f"{len(routes)} pages at 390 px, menu drawer, full-screen window"
 
 
+@check("Phone: wide tables become cards with their column names, sections fold and stay folded, controls are finger-sized; a computer sees no change")
+def t_phone_cards(b):
+    b.send("Emulation.setDeviceMetricsOverride", {"width": 360, "height": 780, "deviceScaleFactor": 2, "mobile": True})
+    try:
+        b.eval("try { localStorage.removeItem('monitor.phone.folded.v1'); } catch (e) {} true")
+        goto(b, "#/events")
+        b.wait_for("document.querySelectorAll('#events-body tr').length >= 1")
+        b.wait_for("document.getElementById('tbl-events').classList.contains('phone-cards')", timeout=5)
+        b.wait_for("!!document.querySelector('#events-body td[data-label]')", timeout=5)
+        labels = b.eval("[...new Set([...document.querySelectorAll('#events-body td[data-label]')].map(td => td.dataset.label))]")
+        assert "Message" in labels, labels
+        assert b.eval("getComputedStyle(document.querySelector('#tbl-events thead')).display") == "none", "the header still shows"
+        assert b.eval("getComputedStyle(document.querySelector('#events-body tr')).display") == "grid", "a row is not a card"
+        fit = b.eval("({w: innerWidth, scroll: document.documentElement.scrollWidth})")
+        assert fit["scroll"] <= fit["w"] + 1, fit
+        # The devices list stays a table (it shows three columns on a phone).
+        goto(b, "#/devices")
+        b.wait_for("document.querySelectorAll('#device-table-body tr').length >= 1")
+        time.sleep(0.3)
+        assert not b.eval("document.getElementById('tbl-devices').classList.contains('phone-cards')"), "the devices list became cards"
+        # Buttons are finger-sized.
+        h = b.eval("Math.round(document.getElementById('btn-poll-all').getBoundingClientRect().height)")
+        assert h >= 44, h
+        # A section folds on a tap of its heading, and is still folded when the page is opened again.
+        goto(b, f"#/device/{DEV_GRAPH}")
+        head = "[...document.querySelectorAll('#view-device-detail .panel > .phone-fold-head')].find(h => h.offsetParent !== null)"
+        b.wait_for(f"!!{head}", timeout=8)
+        b.eval(f"{head}.click(); true")
+        b.wait_for(f"{head}.parentElement.classList.contains('phone-folded')", timeout=3)
+        assert b.eval(f"{head}.getAttribute('aria-expanded')") == "false"
+        hidden = b.eval(f"[...{head}.parentElement.children].filter(c => c !== {head}).every(c => getComputedStyle(c).display === 'none')")
+        assert hidden, "the folded section still shows its content"
+        goto(b, "#/events")
+        goto(b, f"#/device/{DEV_GRAPH}")
+        b.wait_for(f"!!{head} && {head}.parentElement.classList.contains('phone-folded')", timeout=8)
+        b.eval(f"{head}.click(); true")
+        b.wait_for(f"!{head}.parentElement.classList.contains('phone-folded')", timeout=3)
+    finally:
+        b.send("Emulation.clearDeviceMetricsOverride")
+        b.eval("try { localStorage.removeItem('monitor.phone.folded.v1'); } catch (e) {} true")
+    # On a computer the same table is a table again, its header showing.
+    goto(b, "#/events")
+    time.sleep(0.4)
+    assert b.eval("getComputedStyle(document.querySelector('#tbl-events thead')).display") != "none", "cards on a wide screen"
+    assert b.eval("getComputedStyle(document.querySelector('#events-body tr')).display") == "table-row"
+    goto(b, "#/dashboard")
+    return f"event log as cards ({', '.join(labels)}), devices list a table, 44 px buttons, a section folded and remembered"
+
+
 @check("No JavaScript errors were raised")
 def t_no_js_errors(b):
     errors = [e for e in b.events if e.get("method") == "Runtime.exceptionThrown"]
@@ -2616,7 +2665,7 @@ def main() -> int:
 
         print(f"Browser checks against {BASE} (isolated database {_env.TMP})")
         for test in shard_checks([t_login, t_dashboard, t_resize, t_move, t_columns, t_graph_tile, t_content_follows, t_map, t_sort, t_groups,
-                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_no_js_errors]):
+                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
             test(browser)
     finally:
         if browser:

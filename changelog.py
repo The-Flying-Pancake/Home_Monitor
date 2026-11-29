@@ -390,6 +390,13 @@ RELEASES: List[Dict[str, Any]] = [
         "A check asked while that helper was not running is answered once the machine has started again.",
         "Checking for updates no longer spins for ever: after 5 minutes without an answer the page says so and lets you ask again.",
     ]},
+    {"id": 52, "date": "2026-11-29", "title": "Made for your phone", "items": [
+        "On a phone, wide tables turn into cards: each row is one card with its column names, so nothing is cut off or needs scrolling sideways. The event log is the clearest example.",
+        "Sections fold on a phone: tap a heading to fold it away. The monitor remembers it in that browser.",
+        "Buttons are bigger on a phone. A device's buttons sit in one row you can swipe and a problem's buttons sit under its text.",
+        "Text is a little larger on a phone and a device's six figures sit two side by side.",
+        "Works the same in Classic and Modern. Nothing changes on a computer.",
+    ]},
 ]
 LATEST = max(r["id"] for r in RELEASES)
 

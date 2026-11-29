@@ -1,0 +1,89 @@
+/* On a phone (640 pixels wide or less), in both looks. phone.js labels the table cells and marks what folds.
+ * The rules for a narrower window in style.css (the menu that slides in, full-screen windows, 16 pixel fields)
+ * stay; this adds the layer on top: tables as cards, sections that fold, finger-sized controls, rows of buttons
+ * that scroll sideways and readable text. Nothing here applies on a wider screen. */
+@media (max-width: 640px) {
+  /* Readable text. */
+  .app-content { font-size: 14px; }
+  td, .problem, .form-help, .setting-help { font-size: 13px; }
+
+  /* Finger-sized controls. */
+  .btn, .icon-btn, .live-pill { min-height: 44px; }
+  .btn.btn-small, .btn-ack { min-height: 40px; }
+  .icon-btn { min-width: 44px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+
+  /* A table of four or more columns: one card per row. The first cell is the card's title, short values sit two
+     side by side with their column's name above, long text takes the whole width. */
+  table.phone-cards { border-collapse: separate; }
+  table.phone-cards thead { display: none; }
+  table.phone-cards tbody { display: block; }
+  table.phone-cards tbody tr:not(.phone-whole) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+  }
+  table.phone-cards tbody tr.phone-whole { display: block; }
+  table.phone-cards tbody tr.phone-whole > td { display: block; }
+  table.phone-cards tbody tr:not(.phone-whole) > td {
+    display: block; padding: 0; border: 0; min-width: 0; white-space: normal !important; overflow-wrap: anywhere;
+    text-align: left !important;
+  }
+  table.phone-cards tbody tr:not(.phone-whole) > td::before {
+    content: attr(data-label); display: block; font-family: var(--font, inherit); font-size: 11px;
+    color: var(--text-dim); margin-bottom: 2px; letter-spacing: 0.02em;
+  }
+  table.phone-cards tbody tr:not(.phone-whole) > td[data-label=""]::before { display: none; }
+  table.phone-cards tbody tr:not(.phone-whole) > td:first-child { grid-column: 1 / -1; font-weight: 600; color: var(--text-bright); }
+  table.phone-cards tbody tr:not(.phone-whole) > td:first-child::before { display: none; }
+  table.phone-cards tbody tr:not(.phone-whole) > td.phone-long { grid-column: 1 / -1; }
+  table.phone-cards tbody tr:not(.phone-whole) > td:empty { display: none; }
+  table.phone-cards tbody tr:not(.phone-whole) > td .btn { margin: 4px 6px 0 0; }
+  table.phone-cards tbody tr:last-child { border-bottom: 0; }
+  /* A column hidden for phones in style.css stays hidden as a card. */
+  #tbl-events.phone-cards td:nth-child(4) { display: none; }
+  /* Bars and meters in a card use its width. */
+  table.phone-cards .meter, table.phone-cards .meter-track { max-width: 100%; }
+  /* A card table scrolls down with the page, never sideways. */
+  .panel:has(> table.phone-cards), .table-wrap:has(> table.phone-cards), .taxo-part:has(table.phone-cards),
+  .settings-card:has(table.phone-cards) { overflow-x: visible; }
+
+  /* Sections fold: a chevron on the heading, tap to fold. */
+  .phone-fold-head { cursor: pointer; position: relative; padding-right: 36px !important; user-select: none; }
+  .phone-fold-head::after {
+    content: ""; position: absolute; right: 14px; top: 50%; width: 8px; height: 8px; margin-top: -6px;
+    border-right: 2px solid var(--text-dim); border-bottom: 2px solid var(--text-dim); transform: rotate(45deg);
+    transition: transform 0.15s ease;
+  }
+  .phone-folded > .phone-fold-head::after { transform: rotate(-45deg); margin-top: -3px; }
+  .phone-folded > :not(.phone-fold-head) { display: none !important; }
+  .phone-folded { min-height: 0 !important; max-height: none !important; }
+  .panel.phone-folded > .phone-fold-head { border-bottom: 0; }
+  .dash-grid.editing .phone-fold-head::after { display: none; }
+
+  /* Rows of buttons: one row that scrolls sideways (the page's own actions), not a pile. */
+  .detail-actions:has(> .btn ~ .btn ~ .btn ~ .btn) {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    margin-left: -12px; margin-right: -12px; padding: 2px 12px 6px; mask-image: linear-gradient(to right, #000 88%, transparent);
+  }
+  .detail-actions:has(> .btn ~ .btn ~ .btn ~ .btn)::-webkit-scrollbar { display: none; }
+  .detail-actions:has(> .btn ~ .btn ~ .btn ~ .btn) > * { flex-shrink: 0; white-space: nowrap; }
+  .detail-title { flex-wrap: wrap; gap: 6px 8px; }
+
+  /* A problem: its text, then its buttons in a row underneath. */
+  .problem { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+  .problem > span:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
+  .problem > span:last-child:empty { display: none; }
+  .problem .btn { margin: 0; }
+
+  /* The last 90 checks fit a small phone. */
+  .beat-bar { gap: 1px; }
+  .beat { min-width: 1px; }
+
+  /* The device page's six figures: two side by side. */
+  #detail-kpis.metrics-summary-row { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  /* Dashboard tiles grow with what they hold: no box that scrolls inside the page (a tile folds instead). */
+  .dash-grid > * { max-height: none; }
+
+  /* Small screens keep the gutter tight but even. */
+  .panel, .widget { border-radius: 8px; }
+}

@@ -37,6 +37,7 @@ installs with one file and backs itself up.
 | 🔌 **Integrations** | Proxmox (guests, storage, start and stop), UniFi (clients, Wi-Fi, switch ports) and Pi-hole. |
 | 👥 **Users** | Roles and per-device access, two-factor authentication and an audit log. |
 | 🎨 **Themes** | Pick the look you like: Classic or Modern with calm neutral greys and softer corners. Everyone chooses their own, in light or dark. |
+| 🤳 **On your phone** | Works nicely on a phone too: wide tables turn into easy-to-read cards, sections fold away with a tap and buttons are big enough for your fingers. |
 | 💾 **Backups** | A daily backup with everything a rebuild needs, kept locally or synced to your NAS with Syncthing. Every backup is sealed with your backup passphrase and can prove it was not changed. Download one from Settings and restore one from the web page, from the installer or right on a fresh install's first screen. A backup from a newer version works too: the monitor updates itself first. |
 | 🔄 **Updates** | Settings, System, Updates installs new signed releases, keeps a backup and lets you undo the update for two days. |
 

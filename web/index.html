@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/workflows.css">
   <link rel="stylesheet" href="/incidents.css">
   <link rel="stylesheet" href="/modern.css">
+  <link rel="stylesheet" href="/phone.css">
   <script src="/theme.js"></script>
 </head>
 <body>
@@ -284,7 +285,7 @@
     </div>
 
     <div class="panel">
-      <table id="tbl-devices" class="sortable">
+      <table id="tbl-devices" class="sortable" data-phone="table">
         <thead>
           <tr>
             <th data-type="num">Status</th>
@@ -1975,5 +1976,6 @@ pveum acl modify /vms --tokens 'root@pam!monitor-actions' --roles MonitorActions
   <script src="/reports.js"></script>
   <script src="/incidents.js"></script>
   <script src="/guide.js"></script>
+  <script src="/phone.js"></script>
 </body>
 </html>

@@ -15,6 +15,14 @@ Version numbers were not recorded per release before 0.3.0, so releases 1 to 19 
 
 ## Releases
 
+### 1.3.0: Release 52, Made for your phone (2026-11-29)
+
+- On a phone, wide tables turn into cards: each row is one card with its column names, so nothing is cut off or needs scrolling sideways. The event log is the clearest example.
+- Sections fold on a phone: tap a heading to fold it away. The monitor remembers it in that browser.
+- Buttons are bigger on a phone. A device's buttons sit in one row you can swipe and a problem's buttons sit under its text.
+- Text is a little larger on a phone and a device's six figures sit two side by side.
+- Works the same in Classic and Modern. Nothing changes on a computer.
+
 ### 1.2.1: Release 51, Check for updates answers after a restart (2026-11-28)
 
 - After the monitor's machine restarted, Check for updates could stay on Checking for ever. The helper that answers it now always starts again.
