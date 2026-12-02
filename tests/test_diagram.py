@@ -67,6 +67,47 @@ class HelperTests(unittest.TestCase):
                              "blocking": False})
 
 
+class SeenTests(unittest.TestCase):
+    """Devices the monitor does not watch (task 342): where each is plugged in, from the switches and UniFi."""
+
+    def test_unmonitored_devices_placed_on_their_ports(self):
+        pc, a, b, guest, cam, mon, phone = ("aa:00:00:00:00:01", "aa:00:00:00:00:03", "aa:00:00:00:00:02",
+                                            "aa:00:00:00:00:04", "aa:00:00:00:00:05", "aa:00:00:00:00:06", "aa:00:00:00:00:07")
+        fdb = [{"device_id": 1, "row_key": m, "if_index": i} for m, i in ((pc, 5), (a, 7), (b, 7), (guest, 2), (mon, 3), (phone, 9))]
+        # Every address is also learned on the uplink (port 9): the port with the fewest wins.
+        fdb += [{"device_id": 1, "row_key": m, "if_index": 9} for m in (pc, a, b, guest)]
+        inv = [{"mac": pc, "ip": "192.0.2.50", "name": "", "seen_name": "desktop", "vendor": "Dell", "via": "cable", "device_id": None, "last_seen": 100},
+               {"mac": a, "ip": "", "name": "TV", "seen_name": "", "vendor": "", "via": "cable", "device_id": None, "last_seen": 90},
+               {"mac": b, "ip": "", "name": "", "seen_name": "", "vendor": "", "via": "cable", "device_id": None, "last_seen": 95},
+               {"mac": guest, "ip": "", "name": "", "seen_name": "", "vendor": "Proxmox", "via": "cable", "device_id": None, "last_seen": 80},
+               {"mac": cam, "ip": "", "name": "", "seen_name": "cam", "vendor": "", "via": "cable", "device_id": None, "last_seen": 70},
+               {"mac": mon, "ip": "", "name": "", "seen_name": "", "vendor": "", "via": "cable", "device_id": 4, "last_seen": 70},
+               {"mac": phone, "ip": "", "name": "", "seen_name": "phone", "vendor": "", "via": "wifi", "device_id": None, "last_seen": 70}]
+        labels = {1: {i: f"Port {i}" for i in range(1, 10)}, 2: {}}
+        owner = {("d:1", "Port 2"): "d:3", ("d:1", "Port 9"): "d:9"}
+        rates = {(1, "Port 5"): {"in": 1e6, "out": 2e6, "speed": 1000}}
+        wired = [{"mac": cam, "device_id": 2, "port": 4}, {"mac": pc, "device_id": 2, "port": 1}]
+        out = diagram.seen(fdb, inv, labels, owner, {"d:1", "d:2", "d:3", "d:9"}, wired, rates)
+        node = {n["key"]: n for n in out["nodes"]}
+        # The PC alone on port 5, with the port's traffic on its line.
+        self.assertEqual((node["m:aa0000000001"]["label"], node["m:aa0000000001"]["ip"], node["m:aa0000000001"]["seen"]["port"]),
+                         ("desktop", "192.0.2.50", "Port 5"))
+        self.assertEqual(out["parent"]["m:aa0000000001"], "d:1")
+        link = next(l for l in out["links"] if "m:aa0000000001" in (l["a"], l["b"]))
+        self.assertEqual((link["a_port"], link["rate"]["at"], link["rate"]["out"]), ("Port 5", "d:1", 2e6))
+        # Two behind one port (a small switch): one card, both named.
+        self.assertEqual(node["m:aa0000000002"]["label"], "2 devices")
+        self.assertEqual([m["name"] for m in node["m:aa0000000002"]["seen"]["members"]], ["Unknown device", "TV"])
+        # On a port that already leads to a monitored host: below that host, without a port.
+        self.assertEqual(out["parent"]["m:aa0000000004"], "d:3")
+        self.assertEqual(node["m:aa0000000004"]["label"], "Proxmox device")
+        # UniFi places what no switch table has; the switch table wins for the rest.
+        self.assertEqual((out["parent"]["m:aa0000000005"], node["m:aa0000000005"]["seen"]["port"]), ("d:2", "Port 4"))
+        # Monitored, on Wi-Fi, or on a switch the user may not see: no card.
+        self.assertEqual(sorted(node), ["m:aa0000000001", "m:aa0000000002", "m:aa0000000004", "m:aa0000000005"])
+        self.assertEqual(diagram.seen(fdb, inv, labels, owner, {"d:3"}, wired)["nodes"], [])
+
+
 class StoredChoiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

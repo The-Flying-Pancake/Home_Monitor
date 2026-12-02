@@ -1497,6 +1497,10 @@ pveum acl modify /vms --tokens 'root@pam!monitor-actions' --roles MonitorActions
         <button type="button" role="tab" data-tab="diagram" aria-selected="false">Diagram</button>
       </div>
       <div class="dash-toolbar hidden" id="diagram-toolbar">
+        <span class="diagram-show" role="group" aria-label="Devices to show" data-unscoped>
+          <button id="diagram-show-mon" class="btn" type="button" aria-pressed="true" title="Devices the monitor watches">Monitored</button>
+          <button id="diagram-show-seen" class="btn" type="button" aria-pressed="false" title="Devices seen on your switches that the monitor does not watch">Not monitored</button>
+        </span>
         <button id="diagram-live" class="btn" type="button" aria-pressed="true" title="Show traffic on the lines and the bars on each card">Live</button>
         <button id="diagram-private" class="btn" type="button" aria-pressed="false" title="Show the diagram without names and addresses, for a screenshot">Hide private details</button>
         <button id="diagram-arrange" class="btn" type="button" data-perm="map.edit" data-unscoped title="Put every card back in its place in the tree">Arrange</button>

@@ -15,6 +15,13 @@ Version numbers were not recorded per release before 0.3.0, so releases 1 to 19 
 
 ## Releases
 
+### 1.6.2: Release 57, Devices you do not monitor, on the Diagram (2026-12-02)
+
+- The Diagram has two new switches: Monitored and Not monitored. Show either one or both.
+- Not monitored draws the devices your switches see that the monitor does not watch, such as a PC on a switch port. Each gets a simple card with a dashed outline: its name, address and maker, the port it is plugged into and when it was last seen. Several behind one port share a card.
+- A device on a switch read over SNMP shows that port's live traffic on its line. Clicking its card opens the Inventory.
+- After an update the Updates page shows one card instead of two. Reload the page sits beside Check for updates, only while your open page is still the old version.
+
 ### 1.6.1: Release 56, Traffic labels on the Diagram (2026-12-02)
 
 - A traffic label on the Diagram no longer slips onto the cards when two lines leave a switch side by side. It finds room along its own line.

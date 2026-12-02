@@ -665,11 +665,15 @@ def t_updates(b):
                      "!!d.querySelector('[data-update-action=dismiss]')]")
         assert res == [True, "It did not start", True], res
         shot(b, "update_failed", "#upd-test")
-        # Finished: the tick draws itself the first time only; a redraw of the same result shows it still.
-        ticks = run(b, f"const s = Object.assign({base}, {{current: '98.0.0', progress: {{state: 'ok', to: '98.0.0', started: 777, finished: 800, steps: {{}}}}}}); "
-                       "const d = document.getElementById('upd-test'); d.innerHTML = updatesSection(s); const first = d.querySelector('.update-tick').classList.contains('still'); "
-                       "d.innerHTML = updatesSection(s); [first, d.querySelector('.update-tick').classList.contains('still')]")
-        assert ticks == [False, True], ticks
+        # Finished: no second card (task 341). Reload the page sits beside Check for updates only while the
+        # open page is still the old version's.
+        done = run(b, f"const s = Object.assign({base}, {{current: '98.0.0', progress: {{state: 'ok', to: '98.0.0', started: 777, finished: 800, steps: {{}}}}}}); "
+                      "const d = document.getElementById('upd-test'); const was = loadedVersion; loadedVersion = '0.0.1'; d.innerHTML = updatesSection(s); "
+                      "const old = [d.querySelectorAll('.update-hero').length, !!d.querySelector('.update-result'), "
+                      "!!d.querySelector('.update-hero [data-update-action=reload] + [data-update-action=check]')]; "
+                      "loadedVersion = '98.0.0'; d.innerHTML = updatesSection(s); loadedVersion = was; "
+                      "[...old, !!d.querySelector('[data-update-action=reload]')]")
+        assert done == [1, False, True, False], done
         shot(b, "update_nav", "#settings-nav")
         run(b, "document.getElementById('upd-test').remove(); true")
         # Skipping that version takes the number away until a newer one is out.
@@ -1030,9 +1034,35 @@ def t_diagram(b):
         svg = b.eval("dgExportSvg(true)")
         assert svg.startswith("<svg") and "dg-desktop" not in svg and "192.0.2.185" not in svg and "dg-hide" not in svg
         assert "dg-desktop" in b.eval("dgExportSvg(false)")
-        return "tree with ports, guests, Wi-Fi and speed colours; hide and show, positions, private, export"
+        # Not monitored (task 342): a PC the switch sees on port 10 gets a dashed card of its own; Monitored off
+        # leaves the switch it hangs from and drops the rest.
+        database.replace_device_table(sw, "fdb", {"aa:bb:cc:00:0a:01": {"if_index": 10}}, now)
+        with database.get_connection() as c:
+            c.execute("INSERT OR REPLACE INTO inventory (mac, ip, seen_name, vendor, via, first_seen, last_seen, known) "
+                      "VALUES ('aa:bb:cc:00:0a:01', '192.0.2.199', 'dg-unwatched', 'Dell', 'cable', ?, ?, 1);", (now, now))
+            c.commit()
+        run(b, "loadDiagram(); true")
+        b.wait_for("!!dg.data && dg.data.nodes.some(n => n.kind === 'seen')")
+        assert not b.eval("!!document.querySelector('#diagram-svg [data-card=\"m:aabbcc000a01\"]')"), "shown before asked"
+        run(b, "document.getElementById('diagram-show-seen').click(); true")
+        b.wait_for("!!document.querySelector('#diagram-svg [data-card=\"m:aabbcc000a01\"]')")
+        card = b.eval("(() => { const g = document.querySelector('#diagram-svg [data-card=\"m:aabbcc000a01\"]'); "
+                      "return [g.querySelector('rect').getAttribute('stroke-dasharray'), g.textContent, !!g.querySelector('circle[r=\"4.5\"]')]; })()")
+        assert card[0] and "dg-unwatched · Port 10" in card[1] and "Not monitored" in card[1] and not card[2], card
+        assert b.eval(f"dg.model.children['d:{sw}'].includes('m:aabbcc000a01')")
+        run(b, "document.getElementById('diagram-show-mon').click(); true")
+        b.wait_for(f"!document.querySelector('#diagram-svg [data-card=\"d:{printer}\"]')")
+        assert b.eval(f"!!document.querySelector('#diagram-svg [data-card=\"d:{sw}\"]') && !!document.querySelector('#diagram-svg [data-card=\"m:aabbcc000a01\"]')")
+        # Turning off the only one shown brings the other back: never an empty diagram by mistake.
+        run(b, "document.getElementById('diagram-show-seen').click(); true")
+        assert b.eval("dg.showMon && !dg.showSeen")
+        b.wait_for(f"!!document.querySelector('#diagram-svg [data-card=\"d:{printer}\"]')")
+        return "tree with ports, guests, Wi-Fi and speed colours; hide and show, positions, private, export; not monitored"
     finally:
-        b.eval("window.__noAutoDialog = false; dgShowTab('map'); true")
+        with database.get_connection() as c:
+            c.execute("DELETE FROM inventory WHERE mac = 'aa:bb:cc:00:0a:01';")
+            c.commit()
+        b.eval("window.__noAutoDialog = false; storeSet(DG_SHOW_STORE, 'monitored'); dg.showMon = true; dg.showSeen = false; dgShowTab('map'); true")
         database.delete_settings([diagram.POSITIONS_KEY, diagram.HIDDEN_KEY, proxmox.LAYOUT_KEY, proxmox.ENABLED_KEY])
         for d in made:
             api(f"/api/devices/{d}", method="DELETE")

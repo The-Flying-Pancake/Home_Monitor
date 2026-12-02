@@ -8,6 +8,7 @@ dragged to, and which devices are left off the diagram.
 
 import ipaddress
 import json
+import re
 from typing import Any, Dict, Iterable, List, Optional
 
 import database
@@ -19,6 +20,10 @@ MAX_PORTS = 64
 
 # Link speeds as the diagram draws them: the fastest tier at or below the port's speed in Mbit/s.
 SPEED_TIERS = [(10000, "10G"), (5000, "5G"), (2500, "2.5G"), (1000, "1G"), (100, "100M"), (1, "10M")]
+
+# Devices the monitor does not watch (task 342): found in the switches' address tables and UniFi's client list.
+MAX_SEEN = 300
+SEEN_KEY = re.compile(r"m:[0-9a-f]{12}")
 
 
 def speed_tier(mbps: Any) -> Optional[str]:
@@ -173,3 +178,78 @@ def set_hidden(key: str, hidden: bool) -> List[str]:
         keys.append(key)
     database.set_internal_setting(HIDDEN_KEY, json.dumps(keys[-MAX_NODES:]))
     return keys
+
+
+def _port_for(labels: Dict[int, str], n: Any) -> str:
+    """A UniFi port number as the switch's own label for it, when the switch is read over SNMP too."""
+    n = str(n)
+    for label in labels.values():
+        if str(label).endswith(f"/{n}") or str(label) in (n, f"Port {n}"):
+            return str(label)
+    return f"Port {n}"
+
+
+def seen(fdb_rows: List[Dict[str, Any]], inventory_rows: List[Dict[str, Any]], labels: Dict[int, Dict[int, str]],
+         owner: Dict[tuple, str], visible: Iterable[str], wired: Iterable[Dict[str, Any]] = (),
+         rates: Optional[Dict[tuple, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Cards for devices on the network that the monitor does not watch, where it can tell they are plugged in.
+
+    fdb_rows: the switches' address tables (device_id, row_key = MAC, if_index); a MAC is on the port of all those
+    that learned it with the fewest addresses (an edge port), as in inventory.gather. wired: UniFi's wired clients
+    as {mac, device_id, port}, for switches that are not read over SNMP. Only addresses in the Inventory without a
+    monitored device and not on Wi-Fi (those are in the access point's Wi-Fi card) get a card. Several on one port
+    (a small switch or hub behind it) share one card. owner: (switch key, port label) to the card already linked at
+    that port; what else is on that port hangs below that card instead (the guests of a host, say).
+    Returns nodes, links and parent in the map's form."""
+    visible = set(visible)
+    inv = {r["mac"]: r for r in inventory_rows if r.get("mac")}
+    per_port: Dict[tuple, int] = {}
+    for r in fdb_rows:
+        per_port[(r["device_id"], r.get("if_index"))] = per_port.get((r["device_id"], r.get("if_index")), 0) + 1
+    place: Dict[str, tuple] = {}
+    best: Dict[str, int] = {}
+    for r in fdb_rows:
+        mac = str(r.get("row_key") or "").lower()
+        if f"d:{r['device_id']}" not in visible or r.get("if_index") is None:
+            continue
+        count = per_port[(r["device_id"], r.get("if_index"))]
+        if mac not in best or count < best[mac]:
+            best[mac] = count
+            place[mac] = (r["device_id"], str(labels.get(r["device_id"], {}).get(r["if_index"], r["if_index"])))
+    for c in wired:
+        mac = str(c.get("mac") or "").lower()
+        if mac and mac not in place and c.get("device_id") and f"d:{c['device_id']}" in visible and c.get("port") is not None:
+            place[mac] = (c["device_id"], _port_for(labels.get(c["device_id"], {}), c["port"]))
+    groups: Dict[tuple, List[Dict[str, Any]]] = {}
+    for mac, where in place.items():
+        row = inv.get(mac)
+        if not row or row.get("device_id") or row.get("via") == "wifi":
+            continue
+        groups.setdefault(where, []).append(row)
+    nodes, links, parent = [], [], {}
+    for (dev, port), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        if len(nodes) >= MAX_SEEN:
+            break
+        rows.sort(key=lambda r: r["mac"])
+        key = "m:" + rows[0]["mac"].replace(":", "")
+        if not SEEN_KEY.fullmatch(key):
+            continue
+        name = lambda r: r.get("name") or r.get("seen_name") or (f"{r['vendor']} device" if r.get("vendor") else "Unknown device")
+        one = len(rows) == 1
+        node = {"key": key, "kind": "seen", "device_id": None, "status": None, "problems": 0, "clients": 0,
+                "label": name(rows[0]) if one else f"{len(rows)} devices", "ip": rows[0].get("ip") or None if one else None,
+                "seen": {"mac": rows[0]["mac"] if one else "", "vendor": rows[0].get("vendor") or "" if one else "",
+                         "last": max(int(r.get("last_seen") or 0) for r in rows), "port": port,
+                         "members": [] if one else [{"name": name(r), "ip": r.get("ip") or "", "mac": r["mac"]} for r in rows[:40]]}}
+        up, link_port = owner.get((f"d:{dev}", port)), None
+        if not up or up not in visible:
+            up, link_port = f"d:{dev}", port
+        pair = sorted((up, key))
+        link = {"a": pair[0], "b": pair[1], "a_port": link_port if pair[0] == up else None,
+                "b_port": link_port if pair[1] == up else None, "source": "seen", "hidden": False}
+        if link_port and rates and (dev, link_port) in rates:
+            link["rate"] = dict(rates[(dev, link_port)], at=up)
+        nodes.append(node)
+        links.append(link)
+        parent[key] = up
+    return {"nodes": nodes, "links": links, "parent": parent}

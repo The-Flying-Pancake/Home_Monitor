@@ -3244,11 +3244,43 @@ def map_view() -> Dict[str, Any]:
             "positions": database.get_map_positions(), "object_kinds": list(database.MAP_OBJECT_KINDS)}
 
 
-def diagram_view(view: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def diagram_seen(view: Dict[str, Any], devices: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
+    """The devices the monitor does not watch, for the Diagram's Not monitored switch (diagram.seen)."""
+    labels: Dict[int, Dict[int, str]] = {}
+    rates: Dict[Tuple[int, str], Dict[str, Any]] = {}
+    for r in database.get_table_all_devices("interfaces"):
+        label = str(r.get("label") or r["if_index"])
+        labels.setdefault(r["device_id"], {})[r["if_index"]] = label
+        if isinstance(r.get("in_bps"), (int, float)) or isinstance(r.get("out_bps"), (int, float)):
+            rates[(r["device_id"], label)] = {"in": r.get("in_bps"), "out": r.get("out_bps"), "speed": r.get("speed_mbps")}
+    owner: Dict[Tuple[str, str], str] = {}
+    for l in view["links"]:
+        if not l.get("hidden"):
+            for end, port, other in ((l["a"], l.get("a_port"), l["b"]), (l["b"], l.get("b_port"), l["a"])):
+                if port:
+                    owner[(end, str(port))] = other
+    # UniFi's wired clients, for UniFi switches that are monitored devices (matched by address).
+    topo = unifi.topology()
+    by_ip = {d["ip_address"]: d["id"] for d in devices.values() if not d.get("service_port")}
+    sw = {str(d.get("mac") or "").lower(): by_ip.get(d.get("ip")) for d in topo.get("devices") or []}
+    wired = [{"mac": c.get("mac"), "device_id": sw.get(str(c.get("sw_mac") or "").lower()), "port": c.get("sw_port")}
+             for c in topo.get("clients") or [] if c.get("wired")]
+    with database.get_connection() as conn:
+        inv = [dict(r) for r in conn.execute("SELECT mac, ip, name, seen_name, vendor, via, device_id, last_seen FROM inventory;")]
+    return diagram.seen(database.get_table_all_devices("fdb"), inv, labels, owner, {n["key"] for n in view["nodes"]}, wired, rates)
+
+
+def diagram_view(view: Optional[Dict[str, Any]] = None, seen: bool = False) -> Dict[str, Any]:
     """The Diagram tab (diagram.py): the map's devices, links and tree, with what each card shows on top.
-    view is map_view(), already narrowed to what the user may see."""
+    view is map_view(), already narrowed to what the user may see. seen: add the devices the monitor does
+    not watch (only for users who see every device: the Inventory is the whole network's)."""
     view = view if view is not None else map_view()
     devices = {d["id"]: apply_overrides(d) for d in database.list_devices()}
+    if seen:
+        extra = diagram_seen(view, devices)
+        view["nodes"] = view["nodes"] + extra["nodes"]
+        view["links"] = view["links"] + extra["links"]
+        view["parent"] = dict(view["parent"], **extra["parent"])
     keys = {n["key"] for n in view["nodes"]}
     shown_ids = [n["device_id"] for n in view["nodes"] if n.get("device_id") in devices]
     latest = database.get_latest_metrics_all(SUMMARY_KEYS + ["pihole.queries", "pihole.blocked_pct"])
@@ -5631,7 +5663,7 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
                 keys = {n["key"] for n in view["nodes"]}
                 view["links"] = [l for l in view["links"] if l["a"] in keys and l["b"] in keys]
                 view["parent"] = {k: v for k, v in view["parent"].items() if k in keys and v in keys}
-            self._send_json(200, diagram_view(view) if path == "/api/diagram" else view)
+            self._send_json(200, diagram_view(view, seen=self.user.scope is None) if path == "/api/diagram" else view)
             return
 
         if path == "/api/setup/status":
@@ -6931,7 +6963,7 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
                 raise RequestError(400, "positions must be an object of up to 500 nodes")
             clean = {}
             for k, v in positions.items():
-                if not _MAP_NODE.fullmatch(str(k)) or not isinstance(v, list) or len(v) != 2 \
+                if not (_MAP_NODE.fullmatch(str(k)) or diagram.SEEN_KEY.fullmatch(str(k))) or not isinstance(v, list) or len(v) != 2 \
                         or not all(is_number(c) and -100000 <= c <= 100000 for c in v):
                     raise RequestError(400, f"Invalid position for {str(k)[:24]}")
                 clean[k] = [round(float(v[0])), round(float(v[1]))]
@@ -6942,7 +6974,7 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
         if path == "/api/diagram/hidden":
             payload = self._read_json()
             key = str(payload.get("key") or "")
-            if not _MAP_NODE.fullmatch(key) or key == "monitor" or not isinstance(payload.get("hidden"), bool):
+            if not (_MAP_NODE.fullmatch(key) or diagram.SEEN_KEY.fullmatch(key)) or key == "monitor" or not isinstance(payload.get("hidden"), bool):
                 raise RequestError(400, "key must be a device or object on the map, hidden true or false")
             self._send_json(200, {"hidden": diagram.set_hidden(key, payload["hidden"])})
             return
@@ -8049,7 +8081,7 @@ def format_duration(seconds: float) -> str:
 
 
 scheduler = PollScheduler()
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
 # When the installer that delivered this code was built (deploy/build.py writes BUILD beside it);
 # empty when running from the source tree.
 try:

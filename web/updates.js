@@ -101,25 +101,9 @@ function updateProgressHtml(u) {
   </div>`;
 }
 
-// The tick draws itself once per result; the panel is redrawn while the page follows an update,
-// and every redraw would start the drawing again.
-const updateTicksDrawn = new Set();
-
+/** The card after an update that did not go through (one that did shows only as Reload the page, see updateHeroHtml). */
 function updateResultHtml(u) {
   const p = u.progress;
-  if (p.state === "ok") {
-    const reload = u.current === p.to;
-    const key = `${p.to}:${p.started || ""}`;
-    const still = updateTicksDrawn.has(key);
-    updateTicksDrawn.add(key);
-    return `<div class="update-result ok" role="status">
-      <svg class="update-tick${still ? " still" : ""}" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>
-      <div><h4>Updated to ${escapeHtml(p.to)}</h4>
-        <p class="form-help">Everything went through and the new version is answering. ${reload ? "Reload the page to use it." : ""}</p></div>
-      ${reload ? `<button type="button" class="btn btn-primary btn-small" data-update-action="reload">Reload the page</button>`
-        : `<button type="button" class="btn btn-small" data-update-action="dismiss">Dismiss</button>`}
-    </div>`;
-  }
   const failedStep = UPDATE_STEPS.find(([id]) => (p.steps || {})[id] === "fail");
   if (p.interrupted) {
     return `<div class="update-result failed" role="status">
@@ -142,7 +126,10 @@ function updateResultHtml(u) {
 function updateHeroHtml(u, busy) {
   const check = u.check;
   const admin = isAdmin();
-  const checkBtn = admin ? `<button type="button" class="btn btn-small" data-update-action="check" ${busy ? "disabled" : ""}>Check for updates</button>` : "";
+  // After an update the page may still be the old version's: then, and only then, Reload the page sits beside the check.
+  const stale = typeof loadedVersion !== "undefined" && loadedVersion && loadedVersion !== u.current;
+  const reloadBtn = stale ? `<button type="button" class="btn btn-primary btn-small" data-update-action="reload">Reload the page</button>` : "";
+  const checkBtn = reloadBtn + (admin ? `<button type="button" class="btn btn-small" data-update-action="check" ${busy ? "disabled" : ""}>Check for updates</button>` : "");
   if (u.pending.check) {
     return `<div class="update-hero"><div class="update-orbit small" aria-hidden="true"><span></span></div>
       <div class="update-hero-text"><h4>Checking for updates...</h4><p class="form-help">Asking the project's release page.</p></div></div>`;
@@ -204,7 +191,7 @@ function updatesSection(u) {
   const busy = pending.check || running;
   let top;
   if (running) top = updateProgressHtml(u);
-  else if (p && p.finished && !updateDismissed(p)) top = updateResultHtml(u) + updateHeroHtml(u, busy);
+  else if (p && p.finished && p.state !== "ok" && !updateDismissed(p)) top = updateResultHtml(u) + updateHeroHtml(u, busy);
   else top = updateHeroHtml(u, busy);
 
   const back = u.rollback || {};

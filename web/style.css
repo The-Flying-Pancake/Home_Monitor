@@ -2455,6 +2455,7 @@ html:not([data-auth="in"]) .modal-backdrop:not(.dialog-backdrop), html:not([data
 @media (prefers-reduced-motion: reduce) { .diagram-svg .dg-flow { animation: none; } }
 @media (hover: none) { .diagram-svg .dg-hide { opacity: 1; } }
 .diagram-empty { color: #8a96ad; padding: 40px 24px; text-align: center; }
+.diagram-show { display: inline-flex; gap: 4px; }
 .diagram-menu-wrap { position: relative; display: inline-block; }
 .diagram-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 250px; max-height: 320px; overflow: auto;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 8px 24px var(--shadow); }

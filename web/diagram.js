@@ -8,6 +8,8 @@
 
 const DG_TAB_STORE = "monitor.map.tab";
 const DG_LIVE_STORE = "monitor.diagram.live";
+const DG_SHOW_STORE = "monitor.diagram.show";
+const DG_STALE_S = 1800;
 const DG_NS = "http://www.w3.org/2000/svg";
 const DG_FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const DG_C = { bg: "#0b0f17", panel: "#111827", card: "#151c2b", card2: "#1d2638", line: "#2a3448", text: "#e6ebf5",
@@ -28,7 +30,7 @@ const DG_W = 250, DG_GAP_X = 30, DG_GAP_Y = 70, DG_STACK_AT = 4, DG_STACK_ROWS =
 const DG_PORTS_PER_ROW = 16, DG_PORT_W = 20, DG_PORT_GAP = 3;
 const DG_REFRESH_MS = 30000;
 
-const dg = { data: null, model: null, live: true, priv: false, zoom: 1, drag: null, timer: null, fitted: false };
+const dg = { data: null, model: null, live: true, priv: false, zoom: 1, drag: null, timer: null, fitted: false, showMon: true, showSeen: false };
 
 function dgTab() { return storeGet(DG_TAB_STORE) === "diagram" ? "diagram" : "map"; }
 
@@ -67,6 +69,17 @@ function initDiagram() {
     privBtn.setAttribute("aria-pressed", String(dg.priv));
     dgDraw();
   });
+  // Monitored and Not monitored: either or both (task 342). One is always on.
+  dg.showMon = storeGet(DG_SHOW_STORE) !== "seen";
+  dg.showSeen = ["seen", "both"].includes(storeGet(DG_SHOW_STORE));
+  const monBtn = document.getElementById("diagram-show-mon"), seenBtn = document.getElementById("diagram-show-seen");
+  const syncShow = () => {
+    for (const [b, on] of [[monBtn, dg.showMon], [seenBtn, dg.showSeen]]) { b.classList.toggle("btn-primary", on); b.setAttribute("aria-pressed", String(on)); }
+    storeSet(DG_SHOW_STORE, dg.showMon && dg.showSeen ? "both" : dg.showSeen ? "seen" : "monitored");
+  };
+  syncShow();
+  monBtn.addEventListener("click", () => { dg.showMon = !dg.showMon; if (!dg.showMon) dg.showSeen = true; syncShow(); dgDraw(); });
+  seenBtn.addEventListener("click", () => { dg.showSeen = !dg.showSeen; if (!dg.showSeen) dg.showMon = true; syncShow(); dgDraw(); });
   document.getElementById("diagram-arrange").addEventListener("click", dgArrange);
   document.getElementById("diagram-zoom-in").addEventListener("click", () => dgZoom(dg.zoom * 1.2));
   document.getElementById("diagram-zoom-out").addEventListener("click", () => dgZoom(dg.zoom / 1.2));
@@ -193,6 +206,7 @@ function dgState(n) {
 }
 
 function dgCard(n, netIndex) {
+  if (n.kind === "seen") return dgSeenCard(n, netIndex);
   const f = n.facts || {};
   const tiles = [];
   if (isNum(f.cpu)) tiles.push({ label: "CPU", value: `${Math.round(f.cpu)}%`, pct: f.cpu });
@@ -217,6 +231,21 @@ function dgCard(n, netIndex) {
     sub: [n.model, n.ip].filter(Boolean), state: dgState(n),
     color: n.network && netIndex[n.network] !== undefined ? DG_NET_COLORS[netIndex[n.network] % DG_NET_COLORS.length] : DG_C.line,
     tiles: tiles.slice(0, 3), facts, ports: n.ports || null, guests: n.guests || null, inside: [], w: DG_W,
+  };
+}
+
+/** A device the monitor does not watch, seen in a switch's address table or UniFi: only what that tells. Several
+ * on one port (a small switch behind it) share a card, each as a chip. A dashed outline, no status dot. */
+function dgSeenCard(n, netIndex) {
+  const s = n.seen || {};
+  const ago = s.last ? Math.max(0, Date.now() / 1000 - s.last) : null;
+  const facts = [{ text: s.members && s.members.length ? `On ${/^port/i.test(s.port) ? s.port : `port ${s.port}`}, not monitored` : "Not monitored" }];
+  if (ago !== null) facts.push({ text: ago < 300 ? "Seen just now" : `Seen ${dgDuration(ago)} ago`, color: ago > DG_STALE_S ? DG_C.warn : null });
+  return {
+    key: n.key, node: n, kind: "seen", title: n.label || "", role: s.members && s.members.length || !s.port ? "" : /^port/i.test(s.port) ? s.port : `port ${s.port}`,
+    sub: [s.vendor, n.ip, s.mac].filter(Boolean), state: null, seen: true, stale: ago !== null && ago > DG_STALE_S,
+    color: n.network && netIndex[n.network] !== undefined ? DG_NET_COLORS[netIndex[n.network] % DG_NET_COLORS.length] : DG_C.line,
+    tiles: [], facts, ports: null, guests: null, inside: [], members: s.members || [], w: (s.members || []).length > 2 ? 300 : DG_W,
   };
 }
 
@@ -296,6 +325,7 @@ function dgChips(c, priv) {
     if (guestKeys.has(n.key)) return;
     chips.push({ text: priv ? `${MAP_KIND_LABEL[n.kind] || "Device"} ${i + 1}` : n.label, dot: DG_C[dgState(n)], key: n.key });
   });
+  (c.members || []).forEach((m, i) => chips.push({ text: priv ? `Device ${i + 1}` : m.name, dot: DG_C.faint }));
   if (c.kind === "wifi") {
     const room = Math.max(0, 8 - chips.length);
     if (!priv) (c.wifiOthers || []).slice(0, room).forEach(o => chips.push({ text: o.name, dot: isNum(o.signal) && o.signal < -75 ? DG_C.warn : "#4ade80" }));
@@ -442,9 +472,27 @@ function dgPrivateNames(model) {
   return names;
 }
 
+/** The diagram data with only what Monitored and Not monitored ask for. Without Monitored, the devices that lead to
+ * an unmonitored one stay (the switch it is plugged into, the way up to the internet). */
+function dgShown(data) {
+  const seen = new Set(data.nodes.filter(n => n.kind === "seen").map(n => n.key));
+  if (!seen.size) return data;
+  let keep;
+  if (!dg.showSeen) keep = new Set(data.nodes.filter(n => !seen.has(n.key)).map(n => n.key));
+  else if (!dg.showMon) {
+    keep = new Set();
+    for (const k of seen) {
+      for (let at = k, i = 0; at && !keep.has(at) && i < 64; at = (data.parent || {})[at], i++) keep.add(at);
+    }
+  } else return data;
+  const parent = Object.fromEntries(Object.entries(data.parent || {}).filter(([c, p]) => keep.has(c) && keep.has(p)));
+  return Object.assign({}, data, { nodes: data.nodes.filter(n => keep.has(n.key)), links: data.links.filter(l => keep.has(l.a) && keep.has(l.b)),
+    parent, root: keep.has(data.root) ? data.root : null });
+}
+
 function dgDraw() {
   if (!dg.data) return;
-  dg.model = dgBuild(dg.data);
+  dg.model = dgBuild(dgShown(dg.data));
   const svg = document.getElementById("diagram-svg");
   dgRender(svg, dg.model, { priv: dg.priv, live: dg.live, edit: dgCanEdit() });
   dgZoom(dg.zoom);
@@ -665,9 +713,11 @@ function dgPill(g, at, text, tone) {
 }
 
 function dgDrawCard(parent, c, p, names, opts) {
-  const g = dgEl("g", { class: "dg-card", transform: `translate(${p[0]} ${p[1]})`, "data-card": c.key }, parent);
+  const g = dgEl("g", { class: "dg-card", transform: `translate(${p[0]} ${p[1]})`, "data-card": c.key, opacity: c.stale ? 0.6 : null }, parent);
   const internet = c.kind === "internet";
-  dgEl("rect", { x: 0, y: 0, width: c.w, height: c.h, rx: internet ? 30 : 10, fill: DG_C.card, stroke: c.state === "down" ? "#7f1d1d" : DG_C.line }, g);
+  // A device the monitor does not watch: a dashed outline, so it never looks like one it checks.
+  dgEl("rect", { x: 0, y: 0, width: c.w, height: c.h, rx: internet ? 30 : 10, fill: DG_C.card, stroke: c.state === "down" ? "#7f1d1d" : c.seen ? DG_C.dim : DG_C.line,
+    "stroke-dasharray": c.seen ? "5 4" : null }, g);
   if (!internet) dgEl("rect", { x: 0.5, y: 7, width: 4, height: c.h - 14, rx: 2, fill: c.color }, g);
   // Icon, title and role, status dot.
   const icon = dgEl("g", { transform: "translate(14 12)" }, g);
@@ -680,7 +730,7 @@ function dgDrawCard(parent, c, p, names, opts) {
   const t = dgFit1(title, room - Math.min(dgTextW(roleText, 12), room / 2), 13, 600);
   const tt = dgEl("text", { x: 48, y: 25, "font-size": 13, "font-weight": 600, fill: DG_C.text }, g, t);
   if (roleText) dgEl("tspan", { fill: DG_C.faint, "font-weight": 400, "font-size": 12 }, tt, dgFit1(roleText, room - dgTextW(t, 13, 600), 12));
-  const sub = opts.priv ? c.sub.filter(s => !c.node || s !== c.node.ip) : c.sub;
+  const sub = opts.priv ? c.sub.filter(s => !c.node || (s !== c.node.ip && s !== (c.node.seen || {}).mac)) : c.sub;
   if (sub.length) dgEl("text", { x: 48, y: 42, "font-size": 11.5, fill: DG_C.dim }, g, dgFit1(sub.join(" · "), c.w - 60, 11.5));
   if (c.state) {
     const col = DG_C[c.state] || DG_C.object;
@@ -858,6 +908,7 @@ async function dgPointerUp() {
   const key = d.open ? d.open.dataset.open : d.key;
   const n = dg.model.nodes[key];
   if (n && n.device_id) window.location.hash = `#/device/${n.device_id}`;
+  else if (n && n.kind === "seen") window.location.hash = "#/inventory";
 }
 
 async function dgSetHidden(key, hidden) {
