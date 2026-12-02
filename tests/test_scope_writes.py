@@ -138,7 +138,8 @@ class ScopeWriteTests(unittest.TestCase):
               ("POST", "/api/inventory/known"), ("PUT", "/api/inventory/quiet-ssids"), ("PUT", "/api/inventory/wifi-networks"),
               ("PUT", "/api/inventory/aa:bb:cc:dd:ee:ff"), ("DELETE", "/api/inventory/aa:bb:cc:dd:ee:ff"),
               ("POST", "/api/map/objects"), ("DELETE", "/api/map/objects/999999"), ("POST", "/api/map/links"),
-              ("PUT", "/api/map/positions"), ("PUT", "/api/dashboard"), ("POST", "/api/dashboards"),
+              ("PUT", "/api/map/positions"), ("PUT", "/api/diagram/positions"), ("PUT", "/api/diagram/hidden"),
+              ("PUT", "/api/dashboard"), ("POST", "/api/dashboards"),
               ("DELETE", "/api/dashboards/sw-none"), ("PUT", "/api/taxonomy"), ("POST", "/api/backups/passphrase"),
               ("POST", "/api/backups/export"), ("GET", "/api/backups/export/file"), ("POST", "/api/backups/upload/start"),
               ("POST", "/api/backups/upload"), ("POST", "/api/backups/restore"), ("GET", "/api/backups/restore/status")]

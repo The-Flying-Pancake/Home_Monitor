@@ -39,6 +39,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initHostKeys();
   initAuth();
   initMap();
+  initDiagram();
   initWorkflows();
   initAlertRules();
   initInternetAlerts();
@@ -754,7 +755,7 @@ function handleRouting() {
   } else if (hash === "#/inventory") {
     view("view-inventory"); nav("nav-inventory"); loadInventory();
   } else if (hash === "#/map") {
-    view("view-map"); nav("nav-map"); loadMap();
+    view("view-map"); nav("nav-map"); loadMapTab();
   } else if (hash === "#/automation") {
     view("view-automation"); nav("nav-automation"); loadCredentials(); loadAutomation().then(loadHostActionRuns); loadWorkflows();
   } else if (hash.startsWith("#/devices")) {

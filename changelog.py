@@ -409,6 +409,13 @@ RELEASES: List[Dict[str, Any]] = [
         "A device that is meant to fill the line, such as a backup box, can be left out instead.",
         "A line of its own works even while the alert is off for everyone else. It shows in the Inventory list and under Notifications, Changed alerts.",
     ]},
+    {"id": 55, "date": "2026-12-02", "title": "The network Diagram", "items": [
+        "The Map has a new Diagram tab: your network as a tidy picture of cards, from the internet down to every device. Nothing to type in, it draws itself from what the monitor knows.",
+        "Lines are as thick as the link is fast. Switches show their ports and each line leaves from its own port. Proxmox hosts hold their containers and virtual machines.",
+        "Live traffic flows along the lines with how full each link is, orange when it gets busy and red when it is nearly full. Drag the background to move around and use the mouse wheel to zoom.",
+        "Cards show what the monitor knows: CPU, memory and disk, uptime, Wi-Fi devices, Pi-hole queries. Each card takes the colour of its network, named as in UniFi when that is on.",
+        "Drag cards where you like them and hide the ones you do not want to see. Export a PNG or SVG with names and addresses left out for sharing.",
+    ]},
 ]
 LATEST = max(r["id"] for r in RELEASES)
 

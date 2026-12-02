@@ -1492,7 +1492,30 @@ pveum acl modify /vms --tokens 'root@pam!monitor-actions' --roles MonitorActions
   <main id="view-map" class="view-panel hidden">
     <div class="section-header">
       <span class="section-title page-title">Network Map</span>
-      <div class="dash-toolbar">
+      <div class="map-tabs" id="map-tabs" role="tablist" aria-label="Map or diagram">
+        <button type="button" role="tab" data-tab="map" class="active" aria-selected="true">Live map</button>
+        <button type="button" role="tab" data-tab="diagram" aria-selected="false">Diagram</button>
+      </div>
+      <div class="dash-toolbar hidden" id="diagram-toolbar">
+        <button id="diagram-live" class="btn" type="button" aria-pressed="true" title="Show traffic on the lines and the bars on each card">Live</button>
+        <button id="diagram-private" class="btn" type="button" aria-pressed="false" title="Show the diagram without names and addresses, for a screenshot">Hide private details</button>
+        <button id="diagram-arrange" class="btn" type="button" data-perm="map.edit" data-unscoped title="Put every card back in its place in the tree">Arrange</button>
+        <span class="diagram-menu-wrap">
+          <button id="diagram-hidden-btn" class="btn" type="button" aria-haspopup="true">Hidden</button>
+          <div id="diagram-hidden-menu" class="diagram-menu hidden"></div>
+        </span>
+        <span class="diagram-menu-wrap">
+          <button id="diagram-export-btn" class="btn" type="button" aria-haspopup="true">Export</button>
+          <div id="diagram-export-menu" class="diagram-menu hidden">
+            <label class="diagram-check"><input type="checkbox" id="diagram-export-private" checked> Hide names and addresses</label>
+            <div class="diagram-menu-buttons">
+              <button type="button" class="btn" data-format="png">PNG picture</button>
+              <button type="button" class="btn" data-format="svg">SVG drawing</button>
+            </div>
+          </div>
+        </span>
+      </div>
+      <div class="dash-toolbar" id="map-toolbar">
         <span class="dim" id="map-hint">Drag to arrange. Click a device to see what depends on it.</span>
         <form id="map-add-form" class="map-add map-edit-only hidden">
           <input type="text" id="map-add-label" class="filter-input" placeholder="New object, e.g. ISP modem" maxlength="64">
@@ -1508,6 +1531,18 @@ pveum acl modify /vms --tokens 'root@pam!monitor-actions' --roles MonitorActions
         <button id="map-edit" data-perm="map.edit" data-unscoped class="btn">Edit</button>
       </div>
     </div>
+    <div class="panel diagram-view hidden" id="diagram-view">
+      <div class="diagram-stage" id="diagram-stage">
+        <svg id="diagram-svg" class="diagram-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Network diagram"></svg>
+        <div id="diagram-empty" class="diagram-empty hidden">Nothing to draw yet. Add devices, and the diagram fills in as the monitor learns how they are connected.</div>
+      </div>
+      <div class="map-controls" aria-label="Zoom">
+        <button type="button" class="btn" id="diagram-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" class="btn" id="diagram-zoom-out" title="Zoom out" aria-label="Zoom out">&minus;</button>
+        <button type="button" class="btn" id="diagram-fit" title="Zoom to show the whole diagram">Fit</button>
+      </div>
+    </div>
+    <div id="map-live">
     <div class="map-layout">
       <div class="panel map-canvas">
         <svg id="map-svg" class="map-svg" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -1525,6 +1560,7 @@ pveum acl modify /vms --tokens 'root@pam!monitor-actions' --roles MonitorActions
       <div class="panel map-info" id="map-info"></div>
     </div>
     <div class="form-help">Links come from the switches' MAC address tables and the gateway's ARP table, refreshed every poll. In Edit mode: add things the monitor cannot see (an unmanaged switch, the ISP modem), draw links with Link, click an inferred link to hide it, Arrange as tree to reset positions.</div>
+    </div>
   </main>
 
   <!-- Audit Log -->
@@ -1950,6 +1986,7 @@ pveum acl modify /vms --tokens 'root@pam!monitor-actions' --roles MonitorActions
 
   <script src="/app.js"></script>
   <script src="/map.js"></script>
+  <script src="/diagram.js"></script>
   <script src="/wftemplates.js"></script>
   <script src="/telegram.js"></script>
   <script src="/botcmds.js"></script>

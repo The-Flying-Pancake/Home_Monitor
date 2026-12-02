@@ -2435,3 +2435,29 @@ html:not([data-auth="in"]) .modal-backdrop:not(.dialog-backdrop), html:not([data
   background: var(--panel-header); }
 .restore-screen-box h3 { margin: 0 0 8px; color: var(--text-bright); font-size: 18px; }
 .restore-screen-box pre { max-height: 40vh; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+
+/* --- Map: the Diagram tab (diagram.js, tasks 334 to 339). The drawing itself is one dark picture in every look. --- */
+.map-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--panel-header); border: 1px solid var(--border); }
+.map-tabs button { background: none; border: 0; border-radius: 6px; padding: 5px 12px; color: var(--text-dim); font: inherit; cursor: pointer; }
+.map-tabs button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px var(--shadow); }
+.diagram-view { position: relative; padding: 0; overflow: hidden; background: #0b0f17; }
+.diagram-stage { overflow: auto; max-height: calc(100vh - 170px); min-height: 420px; }
+.diagram-svg { display: block; cursor: grab; user-select: none; }
+.diagram-svg.panning { cursor: grabbing; }
+.diagram-svg .dg-card { cursor: grab; }
+.diagram-svg .dg-card:active { cursor: grabbing; }
+.diagram-svg .dg-chip { cursor: pointer; }
+.diagram-svg .dg-hide { cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+.diagram-svg .dg-card:hover .dg-hide, .diagram-svg .dg-hide:focus { opacity: 1; }
+.diagram-svg .dg-flow { animation: dg-flow 1.4s linear infinite; }
+.diagram-svg .dg-flow.up { animation-direction: reverse; }
+@keyframes dg-flow { to { stroke-dashoffset: -32; } }
+@media (prefers-reduced-motion: reduce) { .diagram-svg .dg-flow { animation: none; } }
+@media (hover: none) { .diagram-svg .dg-hide { opacity: 1; } }
+.diagram-empty { color: #8a96ad; padding: 40px 24px; text-align: center; }
+.diagram-menu-wrap { position: relative; display: inline-block; }
+.diagram-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 250px; max-height: 320px; overflow: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 8px 24px var(--shadow); }
+.diagram-hidden-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.diagram-check { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; white-space: nowrap; }
+.diagram-menu-buttons { display: flex; gap: 6px; }

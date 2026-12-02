@@ -23,7 +23,7 @@ PERMISSIONS = [
      "Add, edit and delete devices and watches, forget SSH host keys, copy the Fix SNMP commands and start Pi-hole, "
      "Wi-Fi and Proxmox guest actions. The address of a device decides where commands run as a stored credential's "
      "user, often root, on every device the user can reach. Running Fix SNMP also needs Use stored credentials."),
-    ("map.edit", "Edit the map", "Add objects, draw or hide links and move nodes."),
+    ("map.edit", "Edit the map", "Add objects, draw or hide links, move nodes and place or hide cards on the Diagram."),
     ("dashboard.edit", "Edit the dashboard", "Add, rename and delete dashboards; move, resize, rename, add and remove their tiles."),
     ("automation.run", "Run workflows",
      "Start and cancel workflows and run host actions. Their commands run as the stored credential's user, often root, "
@@ -99,6 +99,8 @@ ROUTE_PERMISSIONS = [
     ("DELETE", r"/api/map/objects/\d+", "map.edit"),
     ("POST", r"/api/map/links", "map.edit"),
     ("PUT", r"/api/map/positions", "map.edit"),
+    ("PUT", r"/api/diagram/positions", "map.edit"),
+    ("PUT", r"/api/diagram/hidden", "map.edit"),
     ("PUT", r"/api/dashboard", "dashboard.edit"),
     ("POST", r"/api/dashboards", "dashboard.edit"),
     ("DELETE", r"/api/dashboards/[a-z0-9-]+", "dashboard.edit"),
@@ -251,6 +253,8 @@ UNSCOPED_ROUTES = [
     ("DELETE", r"/api/map/objects/\d+"),
     ("POST", r"/api/map/links"),
     ("PUT", r"/api/map/positions"),
+    ("PUT", r"/api/diagram/positions"),
+    ("PUT", r"/api/diagram/hidden"),
     ("PUT", r"/api/dashboard"),
     ("POST", r"/api/dashboards"),
     ("DELETE", r"/api/dashboards/[a-z0-9-]+"),

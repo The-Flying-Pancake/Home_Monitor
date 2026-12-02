@@ -901,6 +901,132 @@ def t_map_lldp(b):
         api(f"/api/devices/{peer}", method="DELETE")
 
 
+@check("Map, Diagram: cards in a tree, port strip and speed lines, Proxmox guests, Wi-Fi card; hide, drag, private, export")
+def t_diagram(b):
+    import database
+    import diagram
+    import proxmox
+    now = int(time.time())
+    made = []
+
+    def dev(name, ip, profile):
+        made.append(api("/api/devices", {"hostname": name, "ip_address": ip, "profile_id": profile})["device_id"])
+        return made[-1]
+
+    gw = dev("dg-gateway", "192.0.2.181", "unifi_gateway")
+    sw = dev("dg-switch", "192.0.2.182", "unifi_switch")
+    ap = dev("dg-ap", "192.0.2.183", "unifi_ap")
+    host = dev("dg-pve", "192.0.2.184", "linux_host")
+    pc = dev("dg-desktop", "192.0.2.185", "windows_host")
+    printer = dev("dg-printer", "192.0.2.186", "printer")
+    extra = [dev(f"dg-plug-{i}", f"192.0.2.{190 + i}", "ping_only") for i in range(4)]
+    try:
+        with database.get_connection() as c:
+            c.execute("UPDATE devices SET upstream_device_id = ?, upstream_port = 'Port 9' WHERE id = ?;", (gw, sw))
+            for d, port in ((ap, "Port 1"), (host, "Port 2"), (pc, "Port 3"), (printer, "Port 4")):
+                c.execute("UPDATE devices SET upstream_device_id = ?, upstream_port = ? WHERE id = ?;", (sw, port, d))
+            for i, d in enumerate(extra):
+                c.execute("UPDATE devices SET upstream_device_id = ?, upstream_port = ? WHERE id = ?;", (sw, f"Port {5 + i}", d))
+            c.execute("UPDATE devices SET status = 'offline' WHERE id = ?;", (printer,))
+            c.execute("UPDATE devices SET status = 'online' WHERE id IN (?, ?, ?, ?, ?);", (gw, sw, ap, host, pc))
+            c.commit()
+        speeds = {1: 1000, 2: 2500, 3: 2500, 4: 100, 9: 10000}
+        # Traffic measured on two ports: 2 is quiet, 3 (the desktop) is 92% full towards the desktop.
+        traffic = {2: (40e6, 3e6), 3: (2e6, 2300e6)}
+        database.replace_device_table(sw, "interfaces", {str(i): {"if_index": i, "label": f"Port {i}", "kind": "port", "admin": 1,
+                                                                  "oper": 1 if i in speeds else 2, "speed_mbps": speeds.get(i),
+                                                                  **({"in_bps": traffic[i][0], "out_bps": traffic[i][1]} if i in traffic else {})}
+                                                         for i in range(1, 11)}, now)
+        database.record_metrics(host, {"cpu_usage_pct": 23.0, "mem_used_pct": 41.0}, now)
+        database.replace_device_table(ap, "wifi_clients", {
+            "aa:bb:cc:00:09:01": {"mac": "aa:bb:cc:00:09:01", "name": "dg-tablet", "ssid": "Home", "band": "5 GHz", "signal": -80},
+            "aa:bb:cc:00:09:02": {"mac": "aa:bb:cc:00:09:02", "name": "dg-phone", "ssid": "Home", "band": "5 GHz", "signal": -52}}, now)
+        database.set_internal_setting(proxmox.ENABLED_KEY, "on")
+        database.set_internal_setting(proxmox.LAYOUT_KEY, json.dumps({"at": now, "nodes": [
+            {"node": "dg-pve", "status": "online", "device_id": host, "cpu": 0.23, "mem": 41, "maxmem": 100, "disk": 30, "maxdisk": 100}],
+            "guests": [{"vmid": 100, "name": "dg-monitor", "node": "dg-pve", "type": "lxc", "status": "running", "device_id": None},
+                       {"vmid": 300, "name": "dg-windows", "node": "dg-pve", "type": "qemu", "status": "stopped", "device_id": None}]}))
+        data = api("/api/diagram")
+        node = {n["key"]: n for n in data["nodes"]}
+        assert node[f"d:{sw}"]["ports"][1]["speed"] == "2.5G", node[f"d:{sw}"].get("ports")
+        assert [g["name"] for g in node[f"d:{host}"]["guests"]] == ["dg-monitor", "dg-windows"]
+        assert node[f"d:{host}"]["facts"]["cpu"] == 23.0
+        assert any(n["subnet"] == "192.0.2.0/24" for n in data["networks"]), data["networks"]
+
+        goto(b, "#/map")
+        run(b, "dg.fitted = false; dgShowTab('diagram'); true")
+        b.wait_for(f"!!document.querySelector('#diagram-svg [data-card=\"d:{sw}\"]')", timeout=15)
+        assert not b.eval("document.getElementById('diagram-view').classList.contains('hidden')")
+        assert b.eval("document.getElementById('map-live').classList.contains('hidden')"), "live map still shown"
+        text = b.eval("document.getElementById('diagram-svg').textContent")
+        for want in ("Internet", "dg-gateway", "CT 100 dg-monitor", "VM 300 dg-windows", "Wi-Fi devices", "dg-tablet", "2.5 Gbit/s", "192.0.2.182"):
+            assert want in text, f"{want} missing"
+        assert b.eval(f"document.querySelectorAll('#diagram-svg [data-card=\"d:{sw}\"] title').length") >= 10, "no port strip"
+        # The 2.5G line to the host leaves from its port, in the 2.5G colour; the printer is down, its line red.
+        assert b.eval(f"document.querySelector('[data-link=\"d:{sw}|d:{host}\"]').getAttribute('stroke')") == "#38bdf8"
+        assert b.eval(f"document.querySelector('[data-link=\"d:{sw}|d:{printer}\"]').getAttribute('stroke')") == "#f87171"
+        # Many plain devices under the switch stack in columns; no two cards overlap.
+        assert b.eval(f"!!dg.model.stacked['d:{extra[0]}']"), "not stacked"
+        overlaps = b.eval("(() => { const r = Object.entries(dg.model.pos).map(([k, p]) => [k, p[0], p[1], p[0] + dg.model.cards[k].w, p[1] + dg.model.cards[k].h]); "
+                          "const out = []; for (const a of r) for (const b of r) if (a[0] < b[0] && a[1] < b[3] && b[1] < a[3] && a[2] < b[4] && b[2] < a[4]) out.push(a[0] + ' ' + b[0]); return out; })()")
+        assert overlaps == [], overlaps
+        # Live traffic on the measured links, with how full they are; the nearly full one is marked.
+        # (Stacked in a column, the host and the desktop carry their traffic in their cards.)
+        texts = b.eval("[...document.querySelectorAll('#diagram-svg text')].map(t => t.textContent)")
+        assert any("2.3 Gbit/s" in x and "92% full" in x for x in texts), texts
+        assert any("40 Mbit/s" in x and "2% full" in x for x in texts), texts
+        assert b.eval("document.querySelectorAll('#diagram-svg .dg-flow').length") >= 2, "no flowing traffic"
+        assert "Link 90% full or more" in b.eval("document.getElementById('diagram-svg').textContent")
+        # Live off: a calm picture without traffic.
+        run(b, "document.getElementById('diagram-live').click(); true")
+        assert not b.eval("!!document.querySelector('#diagram-svg .dg-flow') || !!document.querySelector('#diagram-svg .dg-rate')")
+        assert "92% full" not in b.eval("document.getElementById('diagram-svg').textContent")
+        run(b, "document.getElementById('diagram-live').click(); true")
+        shot(b, "diagram", "#diagram-view")
+        # The mouse wheel zooms, dragging the background pans.
+        before = b.eval("dg.zoom")
+        r = rect(b, "#diagram-stage")
+        b.send("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": r["x"] + 300, "y": r["y"] + 200, "deltaX": 0, "deltaY": -120})
+        b.wait_for(f"dg.zoom > {before}")
+        run(b, "const s = document.getElementById('diagram-stage'); s.scrollLeft = 0; s.scrollTop = 0; true")
+        x, y = r["x"] + 300, r["y"] + 30
+        b.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1})
+        b.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x - 120, "y": y - 60, "button": "left", "buttons": 1})
+        b.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x - 120, "y": y - 60, "button": "left", "clickCount": 1})
+        assert b.eval("document.getElementById('diagram-stage').scrollLeft") > 50, "background drag did not pan"
+        run(b, "dgFit(); true")
+        # Hide a device: it leaves the drawing and the Hidden list has it; Show brings it back.
+        run(b, f"dgSetHidden('d:{pc}', true); true")
+        b.wait_for(f"!document.querySelector('#diagram-svg [data-card=\"d:{pc}\"]')")
+        assert b.eval("document.getElementById('diagram-hidden-btn').textContent") == "Hidden (1)"
+        assert api("/api/diagram")["hidden"] == [f"d:{pc}"]
+        run(b, "document.getElementById('diagram-hidden-btn').click(); true")
+        run(b, "document.querySelector('#diagram-hidden-menu button').click(); true")
+        b.wait_for(f"!!document.querySelector('#diagram-svg [data-card=\"d:{pc}\"]')")
+        # A card dragged away stays there; Arrange puts it back.
+        api("/api/diagram/positions", {"positions": {f"d:{pc}": [4000, 2000]}}, method="PUT")
+        run(b, "loadDiagram(); true")
+        b.wait_for(f"document.querySelector('#diagram-svg [data-card=\"d:{pc}\"]').getAttribute('transform') === 'translate(4000 2000)'")
+        run(b, "window.__noAutoDialog = true; true")
+        api("/api/diagram/positions", {"positions": {}, "replace": True}, method="PUT")
+        assert api("/api/diagram")["positions"] == {}
+        # Private details: names and addresses go, on screen and in an export.
+        run(b, "document.getElementById('diagram-private').click(); true")
+        text = b.eval("document.getElementById('diagram-svg').textContent")
+        assert "dg-gateway" not in text and "192.0.2.182" not in text and "dg-monitor" not in text, "private details shown"
+        assert "Switch 1" in text
+        run(b, "document.getElementById('diagram-private').click(); true")
+        svg = b.eval("dgExportSvg(true)")
+        assert svg.startswith("<svg") and "dg-desktop" not in svg and "192.0.2.185" not in svg and "dg-hide" not in svg
+        assert "dg-desktop" in b.eval("dgExportSvg(false)")
+        return "tree with ports, guests, Wi-Fi and speed colours; hide and show, positions, private, export"
+    finally:
+        b.eval("window.__noAutoDialog = false; dgShowTab('map'); true")
+        database.delete_settings([diagram.POSITIONS_KEY, diagram.HIDDEN_KEY, proxmox.LAYOUT_KEY, proxmox.ENABLED_KEY])
+        for d in made:
+            api(f"/api/devices/{d}", method="DELETE")
+
+
 @check("Map: a box folds away what is below it; Tidy closes up around it without saving")
 def t_map_fold(b):
     goto(b, "#/map")
@@ -2688,8 +2814,13 @@ def shard_checks(checks: list) -> list:
 def main() -> int:
     global DEV_GRAPH, DEV_SSH
     env = dict(os.environ)
+    # The server's log goes to a file. A pipe nobody reads fills after a few dozen kilobytes, and the next
+    # request that logs a line then hangs (seen as Settings checks timing out late in a long shard).
+    logs = os.path.join(_env.ROOT, "tests", "results", "logs")
+    os.makedirs(logs, exist_ok=True)
+    server_log = open(os.path.join(logs, f"browser-server-{SHARD[0]}of{SHARD[1]}.log" if SHARD else "browser-server.log"), "w", encoding="utf-8")
     server = subprocess.Popen([sys.executable, os.path.join(_env.ROOT, "server.py")], env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=_env.ROOT)
+                              stdout=subprocess.DEVNULL, stderr=server_log, cwd=_env.ROOT)
     browser = None
     try:
         for _ in range(60):
@@ -2736,7 +2867,7 @@ def main() -> int:
 
         print(f"Browser checks against {BASE} (isolated database {_env.TMP})")
         for test in shard_checks([t_login, t_dashboard, t_resize, t_move, t_columns, t_graph_tile, t_content_follows, t_map, t_sort, t_groups,
-                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_internet_settings, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_inventory_internet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
+                     t_ack, t_incidents, t_live, t_snmp_check, t_snmp_v3_fields, t_snmp_test_before_saving, t_reload_after_update, t_reports, t_report_builder, t_alert_wifi, t_map_wifi_traffic, t_map_lldp, t_map_fold, t_diagram, t_scan_hide_monitored, t_inventory_groups, t_required_screen, t_settings, t_settings_invalid, t_alert_rules, t_internet_settings, t_shell, t_event_log, t_settings_guard, t_two_factor, t_users, t_confirm_on_top, t_availability, t_series_toggle, t_settings_sidebar, t_themes, t_theme_switch, t_backup_passphrase_bar, t_restore_from_file, t_updates, t_demo_card, t_message_rows, t_changed_alerts, t_command_replies, t_service_check, t_add_ping, t_setup_services, t_groups_tags, t_https, t_tag_quick, t_custom_snmp, t_custom_oid_capacity, t_changes, t_lan_ui, t_pihole_http_warning, t_inventory_quiet, t_inventory_internet, t_host_actions, t_credentials_use_hiding, t_scoped_user_hiding, t_wifi_pihole, t_guide, t_guide_search, t_credentials, t_task, t_workflow, t_quiet_steps, t_telegram_editor, t_setup_preview, t_bulk_delete, t_hostkey, t_run, t_dashboards, t_login_page, t_https_lost_login, t_forced_2fa_enrolment, t_logout, t_device_text_stays_text, t_audit_columns, t_phone, t_phone_cards, t_no_js_errors]):
             test(browser)
     finally:
         if browser:
@@ -2746,6 +2877,7 @@ def main() -> int:
             server.wait(timeout=10)
         except subprocess.TimeoutExpired:
             server.kill()
+        server_log.close()
     out = os.path.join(_env.ROOT, "tests", "results")
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, f"browser-shard{SHARD[0]}of{SHARD[1]}.json" if SHARD else "browser.json"), "w", encoding="utf-8") as f:

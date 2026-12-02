@@ -256,6 +256,29 @@ def clients(cfg: Dict[str, str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, A
     return out, infra
 
 
+def networks(cfg: Dict[str, str]) -> List[Dict[str, Any]]:
+    """The networks set up in UniFi (name, subnet, VLAN), for the colours on the Diagram tab. Optional: when the
+    account may not read them, or on an error, the list is empty and the diagram names networks by subnet."""
+    try:
+        rows = _get(cfg, "/rest/networkconf")
+    except (UnifiError, LanError):
+        return []
+    out = []
+    for n in rows:
+        subnet = n.get("ip_subnet")
+        if not subnet or n.get("purpose") == "wan":
+            continue
+        vlan = None
+        if n.get("vlan_enabled"):
+            try:
+                vlan = int(n.get("vlan"))
+            except (TypeError, ValueError):
+                vlan = None
+        out.append({"name": str(n.get("name") or "")[:64], "subnet": str(subnet)[:43],
+                    "vlan": vlan if vlan is not None and 0 < vlan < 4095 else None})
+    return out
+
+
 def _rate(s: Dict[str, Any], way: str, wired: bool) -> Optional[float]:
     """A device's current rate in bits per second, as UniFi measures it. UniFi counts from the network's side:
     what it sends (tx) is the device's download, what it receives (rx) its upload. Wired devices carry their
@@ -304,7 +327,7 @@ def run(devices: List[Dict[str, Any]], weak_dbm: float, now: Optional[float] = N
             metrics["wifi.experience"] = round(sum(scores) / len(scores), 1)
         database.record_metrics(dev["id"], metrics, int(now))
     database.set_internal_setting(TOPOLOGY_KEY, json.dumps({
-        "at": int(now), "devices": infra,
+        "at": int(now), "devices": infra, "networks": networks(cfg),
         "clients": [{k: c.get(k) for k in ("mac", "ip", "wired", "ap_mac", "sw_mac", "sw_port")} for c in rows]}))
     LAST.update(at=int(now), error=None, clients=len(rows), aps=len(aps))
     # Each device's current rates, for the alert "One device using much of the internet" (in memory only).

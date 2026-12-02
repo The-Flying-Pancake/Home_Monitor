@@ -492,7 +492,9 @@ def refresh(devices: List[Dict[str, Any]], arp_rows: List[Dict[str, Any]], now: 
                        "device_id": device_id, "onboot": conf["onboot"], "macs": conf["macs"], "ips": sorted(set(ips)),
                        "uptime": g.get("uptime"), "mem": g.get("mem"), "maxmem": g.get("maxmem"),
                        "disk": g.get("disk"), "maxdisk": g.get("maxdisk")})
-    nodes = [{"node": n["node"], "status": n["status"], "device_id": n.get("device_id")} for n in data["nodes"]]
+    # Each node's own load, for its card on the Diagram tab.
+    nodes = [{"node": n["node"], "status": n["status"], "device_id": n.get("device_id"),
+              **{k: n.get(k) for k in ("cpu", "mem", "maxmem", "disk", "maxdisk")}} for n in data["nodes"]]
     stor_at = old.get("stor_at", 0)
     if now - stor_at >= STORAGE_SECONDS:
         stor_at = now

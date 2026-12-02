@@ -1297,6 +1297,7 @@ HTML_ALLOW = {
     ("map.js", "MAP_ICONS[n.kind] || MAP_ICONS.other"): (1, "fixed SVG strings"),
     ("map.js", 'tags.join("")'): (1, "array built by mapPortTag, which escapes"),
     ("map.js", "MAP_ICONS.gateway"): (1, "fixed SVG string (the internet globe)"),
+    ("diagram.js", "iconShapes"): (1, "fixed SVG strings from MAP_ICONS, parsed into the diagram"),
     ("map.js", "under"): (1, "built by mapInternet and mapWifiFan, which escape every value"),
     ("map.js", "html"): (1, "node and link templates, each value escaped, plus mapFlow, which escapes"),
     ("taxonomy.js", "pop.innerHTML"): (1, "a copy of DOM already rendered from tagChips"),

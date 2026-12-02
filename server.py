@@ -41,6 +41,7 @@ if BASE_DIR not in sys.path:
 import alerts
 import botcmds
 import customoids
+import diagram
 import auth
 import availability
 import changelog
@@ -137,6 +138,7 @@ STATIC_FILES = {
     "/phone.js": ("phone.js", "application/javascript; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/map.js": ("map.js", "application/javascript; charset=utf-8"),
+    "/diagram.js": ("diagram.js", "application/javascript; charset=utf-8"),
     "/workflows.js": ("workflows.js", "application/javascript; charset=utf-8"),
     "/wftemplates.js": ("wftemplates.js", "application/javascript; charset=utf-8"),
     "/hostactions.js": ("hostactions.js", "application/javascript; charset=utf-8"),
@@ -3242,6 +3244,49 @@ def map_view() -> Dict[str, Any]:
             "positions": database.get_map_positions(), "object_kinds": list(database.MAP_OBJECT_KINDS)}
 
 
+def diagram_view(view: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The Diagram tab (diagram.py): the map's devices, links and tree, with what each card shows on top.
+    view is map_view(), already narrowed to what the user may see."""
+    view = view if view is not None else map_view()
+    devices = {d["id"]: apply_overrides(d) for d in database.list_devices()}
+    keys = {n["key"] for n in view["nodes"]}
+    shown_ids = [n["device_id"] for n in view["nodes"] if n.get("device_id") in devices]
+    latest = database.get_latest_metrics_all(SUMMARY_KEYS + ["pihole.queries", "pihole.blocked_pct"])
+    ifaces: Dict[int, Dict[str, Dict[str, Any]]] = {}
+    for row in database.get_table_all_devices("interfaces"):
+        if row["device_id"] in devices:
+            ifaces.setdefault(row["device_id"], {})[row["row_key"]] = row
+    hosts = diagram.guests_by_node(proxmox.layout())
+    uptime = availability.summary(shown_ids, beats=0) if shown_ids else {}
+    nets = diagram.networks({n["key"]: n["ip"] for n in view["nodes"] if n.get("ip")},
+                            unifi.topology().get("networks") or [])
+    for n in view["nodes"]:
+        d = devices.get(n.get("device_id"))
+        n["network"] = nets["of"].get(n["key"])
+        if not d:
+            continue
+        m = latest.get(d["id"], {})
+        inv = d.get("inventory") or {}
+        n["model"] = str(inv.get("model") or "")[:64]
+        n["facts"] = diagram.facts(m, cpu_pct(m), memory_used_pct(m))
+        avail = (uptime.get(d["id"]) or {}).get("uptime", {}).get("24h")
+        if isinstance(avail, (int, float)):
+            n["facts"]["avail"] = round(avail, 2)
+        strip = diagram.ports(ifaces.get(d["id"], {}))
+        if strip and (n["kind"] in ("switch", "gateway") or len(strip) >= 4):
+            n["ports"] = strip
+        host = hosts.get(d["id"])
+        if host:
+            n["facts"].update({k: host[k] for k in ("cpu", "mem", "disk") if host[k] is not None})
+            # A guest that is a monitored device the user may not see stays off the card.
+            n["guests"] = [dict(g, key=f"d:{g['device_id']}" if g["device_id"] else None) for g in host["guests"]
+                           if not g["device_id"] or f"d:{g['device_id']}" in keys]
+    hidden = [k for k in diagram.load_hidden() if k in keys]
+    return {"nodes": view["nodes"], "links": view["links"], "root": view["root"], "parent": view["parent"],
+            "internet": view["internet"], "networks": nets["networks"], "positions": diagram.load_positions(),
+            "hidden": hidden, "at": int(time.time())}
+
+
 def lldp_map_links(devices: List[Dict[str, Any]], imacs: Dict[int, set], arp: Dict[str, str],
                    labels: Dict[int, Dict[int, str]]) -> List[Dict[str, Any]]:
     """Links from every device's LLDP table, the neighbour matched to a monitored device (topology.lldp_links)."""
@@ -5578,7 +5623,7 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"interfaces": self.user.visible(top_interfaces(limit))})
             return
 
-        if path == "/api/map":
+        if path in ("/api/map", "/api/diagram"):
             view = map_view()
             if self.user.scope is not None:
                 # Devices outside the user's access leave the map; hand-drawn objects stay.
@@ -5586,7 +5631,7 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
                 keys = {n["key"] for n in view["nodes"]}
                 view["links"] = [l for l in view["links"] if l["a"] in keys and l["b"] in keys]
                 view["parent"] = {k: v for k, v in view["parent"].items() if k in keys and v in keys}
-            self._send_json(200, view)
+            self._send_json(200, diagram_view(view) if path == "/api/diagram" else view)
             return
 
         if path == "/api/setup/status":
@@ -6878,6 +6923,30 @@ class ApiRequestHandler(_TimedRequest, http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"success": True})
             return
 
+        if path == "/api/diagram/positions":
+            # Where cards on the Diagram tab were dragged to; replace with nothing puts every card back (Arrange).
+            payload = self._read_json()
+            positions = payload.get("positions")
+            if not isinstance(positions, dict) or len(positions) > 500:
+                raise RequestError(400, "positions must be an object of up to 500 nodes")
+            clean = {}
+            for k, v in positions.items():
+                if not _MAP_NODE.fullmatch(str(k)) or not isinstance(v, list) or len(v) != 2 \
+                        or not all(is_number(c) and -100000 <= c <= 100000 for c in v):
+                    raise RequestError(400, f"Invalid position for {str(k)[:24]}")
+                clean[k] = [round(float(v[0])), round(float(v[1]))]
+            diagram.save_positions(clean, replace=payload.get("replace") is True)
+            self._send_json(200, {"success": True})
+            return
+
+        if path == "/api/diagram/hidden":
+            payload = self._read_json()
+            key = str(payload.get("key") or "")
+            if not _MAP_NODE.fullmatch(key) or key == "monitor" or not isinstance(payload.get("hidden"), bool):
+                raise RequestError(400, "key must be a device or object on the map, hidden true or false")
+            self._send_json(200, {"hidden": diagram.set_hidden(key, payload["hidden"])})
+            return
+
         if path == "/api/dashboard":
             body = self._read_json()
             name = dashboard_name(body.get("name"))
@@ -7980,7 +8049,7 @@ def format_duration(seconds: float) -> str:
 
 
 scheduler = PollScheduler()
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 # When the installer that delivered this code was built (deploy/build.py writes BUILD beside it);
 # empty when running from the source tree.
 try:

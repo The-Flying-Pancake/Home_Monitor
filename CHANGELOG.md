@@ -15,6 +15,14 @@ Version numbers were not recorded per release before 0.3.0, so releases 1 to 19 
 
 ## Releases
 
+### 1.6.0: Release 55, The network Diagram (2026-12-02)
+
+- The Map has a new Diagram tab: your network as a tidy picture of cards, from the internet down to every device. Nothing to type in, it draws itself from what the monitor knows.
+- Lines are as thick as the link is fast. Switches show their ports and each line leaves from its own port. Proxmox hosts hold their containers and virtual machines.
+- Live traffic flows along the lines with how full each link is, orange when it gets busy and red when it is nearly full. Drag the background to move around and use the mouse wheel to zoom.
+- Cards show what the monitor knows: CPU, memory and disk, uptime, Wi-Fi devices, Pi-hole queries. Each card takes the colour of its network, named as in UniFi when that is on.
+- Drag cards where you like them and hide the ones you do not want to see. Export a PNG or SVG with names and addresses left out for sharing.
+
 ### 1.5.0: Release 54, Internet use per device (2026-11-29)
 
 - Each device in the Inventory can have its own internet use line: Edit, Internet use. A child's tablet can be reported at 25% while the rest stay at the usual line.

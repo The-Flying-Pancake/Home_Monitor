@@ -450,6 +450,21 @@ ssh-keygen -Y verify -f release-signers -I release@home-monitor -n home-monitor-
     <li><strong>The internet</strong> is the globe above your gateway. With Traffic on it shows what goes down from the internet and up to it, read from the gateway's internet port. Your browser remembers the Wi-Fi and Traffic buttons as you left them.</li>
     <li><strong>This monitor</strong> is not drawn. With nothing selected, the side panel says where it connects; clicking a device it depends on warns you that restarting that device cuts the monitor off.</li>
   </ul>
+  <h3>The Diagram</h3>
+  <p>The <em>Diagram</em> tab above the map draws the same network as a tidy picture of cards, the kind you would hang on the wall or share with a friend. Nothing has to be typed in: it comes from what the monitor already knows, and it stays up to date by itself.</p>
+  <ul>
+    <li><strong>Cards</strong>: the internet at the top, then your gateway, your switches and what hangs off each one. A card shows the device's model and address, its state as a dot (green up, yellow a problem, red down, grey not monitored) and whatever the monitor knows about it: CPU, memory and disk as bars, how long it has been running, how often it was up today, the devices on an access point's Wi-Fi, the DNS queries of a Pi-hole, how long a certificate has left. Click a card to open the device.</li>
+    <li><strong>Lines</strong> are as thick as the link is fast, with a colour for each speed (the Legend on the left lists the ones in use). A dashed green line is Wi-Fi, a dashed red one leads to a device that is down, and a thin grey one is a link whose speed the monitor cannot read.</li>
+    <li><strong>Switches</strong> show their ports in a strip: a lit port has something connected, in the colour of its speed. A device's line leaves from the port it is plugged into.</li>
+    <li><strong>Proxmox hosts</strong> hold their containers and virtual machines as small chips with a dot for running or stopped, plus the host's own CPU, memory and disk. Services you check on a computer sit inside its card the same way.</li>
+    <li><strong>Wi-Fi devices</strong> are gathered into one card under their access point, so a busy household does not fill the picture.</li>
+    <li><strong>Networks</strong>: each card's left edge has the colour of its network. With UniFi on, the networks carry the names you gave them in UniFi; otherwise they are named by their addresses.</li>
+    <li><strong>Live</strong> shows the traffic on each link the monitor measures (a switch port read over SNMP, and the internet): white dashes flow down and up the line, and a label says how much and how full the link is (the internet is measured against the speeds you entered in Settings, <strong>Internet</strong>, when you have). The label turns orange at 70% and red at 90%. A device stacked in a column under its switch has its traffic in its own card instead. Live also shows the bars on the cards; switch it off for a calm picture with only the dots.</li>
+    <li><strong>Moving around</strong>: drag the background to pan, scroll the mouse wheel to zoom in and out where the pointer is, or use + and − and <em>Fit</em>.</li>
+    <li><strong>Arranging</strong>: drag a card to place it, and it stays there. <em>Arrange</em> puts every card back in its place. A device without a link sits in a row at the bottom until you choose its <em>Connected to (uplink)</em> under Edit device or draw a link on the live map.</li>
+    <li><strong>Hiding</strong>: hover a card and press ✕ to leave it, and everything below it, off the diagram (handy for phones and TVs). <em>Hidden</em> lists them, and <em>Show</em> brings one back. The live map is not affected. Placing, arranging and hiding cards change the diagram for everyone, so they need the permission <em>Edit the map</em> and access to every device.</li>
+    <li><strong>Export</strong> saves the diagram as a PNG picture or an SVG drawing. <em>Hide names and addresses</em> is ticked to start with, so a picture you post somewhere says Switch 1 and Host 3 instead of your own names. <em>Hide private details</em> above the diagram does the same on screen, for a screenshot.</li>
+  </ul>
 </section>
 
 <section id="reports" data-title="Reports">
