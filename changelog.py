@@ -416,6 +416,9 @@ RELEASES: List[Dict[str, Any]] = [
         "Cards show what the monitor knows: CPU, memory and disk, uptime, Wi-Fi devices, Pi-hole queries. Each card takes the colour of its network, named as in UniFi when that is on.",
         "Drag cards where you like them and hide the ones you do not want to see. Export a PNG or SVG with names and addresses left out for sharing.",
     ]},
+    {"id": 56, "date": "2026-12-02", "title": "Traffic labels on the Diagram", "items": [
+        "A traffic label on the Diagram no longer slips onto the cards when two lines leave a switch side by side. It finds room along its own line.",
+    ]},
 ]
 LATEST = max(r["id"] for r in RELEASES)
 

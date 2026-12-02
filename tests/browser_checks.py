@@ -977,6 +977,17 @@ def t_diagram(b):
         assert any("40 Mbit/s" in x and "2% full" in x for x in texts), texts
         assert b.eval("document.querySelectorAll('#diagram-svg .dg-flow').length") >= 2, "no flowing traffic"
         assert "Link 90% full or more" in b.eval("document.getElementById('diagram-svg').textContent")
+        # No traffic label sits on a card.
+        on_cards = b.eval("(() => { const out = []; for (const r of document.querySelectorAll('#diagram-svg .dg-rate')) { "
+                          "const x = +r.getAttribute('x'), y = +r.getAttribute('y'), w = +r.getAttribute('width'), h = +r.getAttribute('height'); "
+                          "for (const [k, p] of Object.entries(dg.model.pos)) { const c = dg.model.cards[k]; "
+                          "if (x < p[0] + c.w && p[0] < x + w && y < p[1] + c.h && p[1] < y + h) out.push(k); } } return out; })()")
+        assert on_cards == [], f"traffic labels on cards: {on_cards}"
+        # Two lines leaving side by side (the owner's switch, 2026-12-02): the second label finds room along its own
+        # line instead of dropping onto the cards below.
+        spot = b.eval("dgPillSpot([[425, 320], [425, 385], [815, 385], [815, 425]], 220, [[388, 388, 240]], "
+                      "{cards: {a: {w: 316, h: 170}, n: {w: 316, h: 200}}}, {a: [230, 408], n: [657, 423]})")
+        assert spot[1] == 385 and abs(spot[0] - 388) >= 230 and 425 <= spot[0] <= 815, spot
         # Live off: a calm picture without traffic.
         run(b, "document.getElementById('diagram-live').click(); true")
         assert not b.eval("!!document.querySelector('#diagram-svg .dg-flow') || !!document.querySelector('#diagram-svg .dg-rate')")

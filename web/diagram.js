@@ -453,6 +453,29 @@ function dgDraw() {
   document.getElementById("diagram-empty").classList.toggle("hidden", !empty);
 }
 
+/** Where a traffic label of width w goes on the line pts: the middle of its longest flat stretch when that is free,
+ * otherwise the nearest free spot along the line, clear of the other labels and of every card. Only when the whole
+ * line is taken does it step down out of the way. */
+function dgPillSpot(pts, w, pills, model, pos) {
+  const free = ([x, y]) => !pills.some(p => Math.abs(p[0] - x) < (p[2] + w) / 2 + 4 && Math.abs(p[1] - y) < 24) &&
+    !Object.entries(pos).some(([k, p]) => model.cards[k] && x + w / 2 > p[0] - 4 && x - w / 2 < p[0] + model.cards[k].w + 4 &&
+      y + 11 > p[1] - 4 && y - 11 < p[1] + model.cards[k].h + 4);
+  const flat = pts.length >= 4 && Math.abs(pts[2][0] - pts[1][0]) > 80;
+  const want = flat ? [(pts[1][0] + pts[2][0]) / 2, pts[1][1]] : [pts[pts.length - 2][0], (pts[pts.length - 2][1] + pts[pts.length - 1][1]) / 2];
+  const spots = [];
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let t = 0; t <= len; t += 12) spots.push([a[0] + (b[0] - a[0]) * t / len, a[1] + (b[1] - a[1]) * t / len]);
+  }
+  spots.sort((p, q) => Math.hypot(p[0] - want[0], p[1] - want[1]) - Math.hypot(q[0] - want[0], q[1] - want[1]));
+  const spot = [want, ...spots].find(free);
+  if (spot) return [...spot];
+  const mid = [...want];
+  while (pills.some(p => Math.abs(p[0] - mid[0]) < (p[2] + w) / 2 && Math.abs(p[1] - mid[1]) < 22)) mid[1] += 22;
+  return mid;
+}
+
 /** Draws the whole diagram into svg. opts: priv, live, edit (drag and hide buttons), exporting. */
 function dgRender(svg, model, opts) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
@@ -539,10 +562,8 @@ function dgRender(svg, model, opts) {
       const tr = dgTraffic(r);
       if (tr.tone) used.add(tr.busy >= 90 ? "full" : "busy");
       if (!model.stacked[k]) {
-        const mid = pts.length >= 4 && Math.abs(pts[2][0] - pts[1][0]) > 80 ? [(pts[1][0] + pts[2][0]) / 2, pts[1][1]] : [pts[pts.length - 2][0], (pts[pts.length - 2][1] + pts[pts.length - 1][1]) / 2];
-        // Labels that would overlap step down out of each other's way.
         const w = dgTextW(tr.text, 11) + 14;
-        while (pills.some(p => Math.abs(p[0] - mid[0]) < (p[2] + w) / 2 && Math.abs(p[1] - mid[1]) < 22)) mid[1] += 22;
+        const mid = dgPillSpot(pts, w, pills, model, pos);
         pills.push([mid[0], mid[1], w]);
         dgPill(labelsG, mid, tr.text, tr.tone);
       }

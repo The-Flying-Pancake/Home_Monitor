@@ -15,6 +15,10 @@ Version numbers were not recorded per release before 0.3.0, so releases 1 to 19 
 
 ## Releases
 
+### 1.6.1: Release 56, Traffic labels on the Diagram (2026-12-02)
+
+- A traffic label on the Diagram no longer slips onto the cards when two lines leave a switch side by side. It finds room along its own line.
+
 ### 1.6.0: Release 55, The network Diagram (2026-12-02)
 
 - The Map has a new Diagram tab: your network as a tidy picture of cards, from the internet down to every device. Nothing to type in, it draws itself from what the monitor knows.
