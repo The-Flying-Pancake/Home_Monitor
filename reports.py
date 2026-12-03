@@ -45,7 +45,7 @@ PREVIOUS_NAMES = {"24h": "the previous 24 hours", "7d": "the previous 7 days", "
 MAX_ROWS = 5000
 PREVIEW_ROWS = 500
 
-# Targets and thresholds the reports judge against (the owner's guide: say what good looks like).
+# Targets and thresholds the reports judge against (the rule: say what good looks like).
 UPTIME_TARGET = 99.9          # percent of checks answered
 PING_TARGET_MS = 50.0         # typical (median) ping
 LOAD_WARN, LOAD_BAD = 80.0, 90.0        # processor, memory and disk use, percent

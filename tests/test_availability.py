@@ -49,7 +49,7 @@ class AvailabilityTests(unittest.TestCase):
         self.assertEqual(sum(h[1] for h in d["hourly"]), 20)
 
     def test_ranges(self):
-        # Fixed clock: 2026-11-04 10:30 UTC. Viewer two hours east (SAST), so local 12:30.
+        # Fixed clock: 2026-11-04 10:30 UTC. Viewer two hours east (UTC+2), so local 12:30.
         now = 1793788200
         tz = 120
         availability.record(self.dev, True, 5.0, ts=now - 600)               # this hour

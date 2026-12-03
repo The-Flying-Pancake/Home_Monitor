@@ -122,7 +122,7 @@ class BackupRouteTests(unittest.TestCase):
         return buf.getvalue()
 
     def test_restore_choices_never_go_back(self):
-        """Owner's rule (task 294): a backup this version cannot read offers only updates; any other restores here,
+        """The rule (task 294): a backup this version cannot read offers only updates; any other restores here,
         with an update to the newest first as a second choice when one is out."""
         here = server.APP_VERSION
         major = int(here.split(".")[0])

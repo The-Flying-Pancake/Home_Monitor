@@ -136,7 +136,7 @@ class InternetTests(unittest.TestCase):
         self.assertNotIn("wan_busy:5", self.wan_problems(on, 470e6, 10e6, {"down": None, "up": None}))
         # Without speeds the link speed counts; upload alone can be busy.
         self.assertIn("upload", self.wan_problems(on, 1e6, 950e6, {"down": None, "up": None})["wan_busy:5"]["message"])
-        # A lower line and no wait: the owner's own choice.
+        # A lower line and no wait: the user's own choice.
         low = policy(("global", "", "wan_busy", "enabled", True), ("global", "", "wan_busy", "threshold", 50.0),
                      ("global", "", "wan_busy", "for_minutes", 0))
         probs = self.wan_problems(low, 260e6, 1e6, {"down": 500, "up": 50})

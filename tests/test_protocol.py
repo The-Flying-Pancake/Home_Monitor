@@ -41,7 +41,7 @@ class BerTests(unittest.TestCase):
         self.assertFalse(p.has_value(vbs[1][1]))
 
     def test_binary_octet_string_as_mac(self):
-        self.assertEqual(p._decode_octet_string(bytes.fromhex("fcecdaf7f634")), "fc:ec:da:f7:f6:34")
+        self.assertEqual(p._decode_octet_string(bytes.fromhex("fcecda000001")), "fc:ec:da:00:00:01")
 
 
 class ParsingTests(unittest.TestCase):
