@@ -410,7 +410,7 @@ class UserApiTests(unittest.TestCase):
 
     def test_check_saved_before_an_update_is_judged_again(self):
         """After updating to the version a check found, that check no longer says newer (it showed
-        "You skipped" on the owner's box after 0.9.0 to 0.10.0)."""
+        "You skipped" after an update from 0.9.0 to 0.10.0)."""
         import json
         import os
         result = os.path.join(os.path.dirname(os.path.abspath(database.DB_FILE)), "update-check.result.json")

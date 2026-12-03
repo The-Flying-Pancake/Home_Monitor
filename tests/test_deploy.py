@@ -181,7 +181,7 @@ class InstallerTests(unittest.TestCase):
     def test_no_boot_ordering_loop_with_a_path_unit(self):
         """A service ordered before a path unit must leave systemd's default ordering: with it, the service comes
         after basic.target, which comes after paths.target and every path unit, a loop systemd breaks by dropping
-        a start job. On an owner's box it dropped hm-update.path, so Check for updates went unanswered after every
+        a start job. On one install it dropped hm-update.path, so Check for updates went unanswered after every
         reboot (2026-11-28)."""
         tpl = read(os.path.join(ROOT, "deploy", "install-template.sh"))
         units = re.findall(r'cat > "\$FILES/([\w@.-]+\.service)" <<\'?UNIT\'?\n(.*?)\nUNIT\n', tpl, re.S)

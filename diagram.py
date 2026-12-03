@@ -2,7 +2,7 @@
 
 Nothing here is typed in by hand. map_view (server.py) gives the devices, the links and the tree; this module
 adds what each card shows: its network, its ports, its guests and the figures the other integrations keep
-(CPU, memory, Wi-Fi, Pi-hole, Proxmox). The owner's own choices are two internal settings: where each card was
+(CPU, memory, Wi-Fi, Pi-hole, Proxmox). The user's own choices are two internal settings: where each card was
 dragged to, and which devices are left off the diagram.
 """
 

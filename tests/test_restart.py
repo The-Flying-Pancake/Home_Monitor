@@ -1,5 +1,5 @@
 """Starting again after an update: the new version gets its port even right after the old one stopped
-(0.10.0 to 0.11.0 on the owner's box failed with "Address already in use" and was put back)."""
+(an update from 0.10.0 to 0.11.0 failed with "Address already in use" and was put back)."""
 
 import errno
 import os
